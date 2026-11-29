@@ -4,10 +4,12 @@ Gjallarhorn was built Windows-first; this is a from-scratch port of the Electron
 **Arch, specifically Hyprland/Wayland** (the common "Omarchy"-style setup) - some pieces (window placement, the
 in-game overlay hotkey) are Hyprland-specific and won't work the same way on other compositors or on X11.
 
-Most of it has now been exercised against a real Linux kernel (WSL2/Ubuntu) - real `/proc`, `/sys`, SQLite, and a
-virtual gamepad created via `uinput` to drive the evdev reader end to end - which caught and fixed one real bug (the
-combo-hold callback was re-firing every tick instead of once) and confirmed a couple of things that were only
-reasoned about before (GNU tar genuinely cannot write zip format via `-a`, unlike Windows' bsdtar). What's **still**
+Most of it has now been exercised against a real Linux kernel (WSL2, both Ubuntu and a real `archlinux` WSL
+install) - real `/proc`, `/sys`, SQLite, and a virtual gamepad created via `uinput` to drive the evdev reader end to
+end - which caught and fixed one real bug (the combo-hold callback was re-firing every tick instead of once) and
+confirmed several things that were only reasoned about before: GNU tar genuinely cannot write zip format via `-a`
+(unlike Windows' bsdtar), and a handful of guessed AUR/Arch package and binary names were wrong (fixed after checking
+against the real AUR API and `pacman` - see `electron/lib/emulators.cjs`'s comments for specifics). What's **still**
 never been run is anything needing an actual Wayland compositor - no sandbox this was tested in has one - so
 `hyprctl`-based window placement/focus is the biggest remaining unknown. See the breakdown below.
 
@@ -17,6 +19,10 @@ never been run is anything needing an actual Wayland compositor - no sandbox thi
 npm ci
 npm run package:linux   # produces release/Gjallarhorn-<version>.pacman and a .AppImage
 ```
+
+Steam needs Arch's `multilib` repository enabled (it's a 32-bit-capable package) - if `pacman -S steam` says the
+package isn't found, enable `[multilib]` in `/etc/pacman.conf` and `pacman -Sy` first. This is normal, expected Arch
+setup, not a Gjallarhorn-specific step.
 
 Or build and install from source as a package:
 
