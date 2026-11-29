@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { X, Heart, ExternalLink, Trophy, Calendar, Cpu, TrendingDown, Volume2, VolumeX } from 'lucide-react';
-import { Img, useToast } from '../components/ui.jsx';
+import { Img, useToast, Dialog } from '../components/ui.jsx';
 import PriceChart, { cheapestOverTime } from '../components/PriceChart.jsx';
 import BuyBadges from '../components/BuyBadges.jsx';
 import { TrailerVideo } from '../components/Trailer.jsx';
@@ -77,10 +77,18 @@ export default function GameDetail({ game, onClose, settings, saveSettings }) {
   };
 
   return (
-    <motion.div className="scrim" onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-      <motion.div className="sheet" onClick={(e) => e.stopPropagation()}
-        initial={{ opacity: 0, y: 60, scale: 0.94 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 40, scale: 0.96 }}
-        transition={{ type: 'spring', stiffness: 220, damping: 26 }}>
+    <Dialog onClose={onClose} glass={false}
+      initial={{ opacity: 0, y: 60, scale: 0.94 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 40, scale: 0.96 }}
+      transition={{ type: 'spring', stiffness: 220, damping: 26 }}
+      after={(
+        <AnimatePresence>
+          {shot && (
+            <motion.div className="lightbox" onClick={(e) => { e.stopPropagation(); setShot(null); }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+              <motion.img src={shot} initial={{ scale: 0.9 }} animate={{ scale: 1 }} exit={{ scale: 0.9 }} />
+            </motion.div>
+          )}
+        </AnimatePresence>
+      )}>
         <button className="icon-btn close" onClick={onClose}><X size={18} /></button>
         <div className="sheet-hero">
           <Img className="ken" srcs={[appid && steamImg.hero(appid), d?.steam?.background_raw, appid && steamImg.header(appid), game.thumb]} alt="" />
@@ -221,15 +229,7 @@ export default function GameDetail({ game, onClose, settings, saveSettings }) {
             )}
           </div>
         </div>
-      </motion.div>
-      <AnimatePresence>
-        {shot && (
-          <motion.div className="lightbox" onClick={(e) => { e.stopPropagation(); setShot(null); }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-            <motion.img src={shot} initial={{ scale: 0.9 }} animate={{ scale: 1 }} exit={{ scale: 0.9 }} />
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </motion.div>
+    </Dialog>
   );
 }
 

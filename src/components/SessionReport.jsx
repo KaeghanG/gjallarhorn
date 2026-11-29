@@ -1,5 +1,5 @@
-import { motion } from 'framer-motion';
 import React from 'react';
+import { Dialog } from './ui.jsx';
 import Sparkline from './Sparkline.jsx';
 
 const fmtMin = (ms) => {
@@ -17,16 +17,7 @@ export default function SessionReport({ report, onClose }) {
   const maxT = s.maxTemp || 0;
 
   return (
-    <motion.div className="scrim" onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-      <motion.div
-        className="sheet glass"
-        style={{ width: 760, padding: 32, maxWidth: '90vw' }}
-        initial={{ opacity: 0, y: 40, scale: 0.95 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        exit={{ opacity: 0, y: 40, scale: 0.95 }}
-        transition={{ type: 'spring', stiffness: 240, damping: 24 }}
-        onClick={(e) => e.stopPropagation()}
-      >
+    <Dialog onClose={onClose} width={760} maxWidth="90vw" sheetStyle={{ padding: 32 }}>
         <div className="section-head" style={{ marginTop: 0 }}>
           <span className="rune">ᛊ</span>
           <h2>Session report</h2>
@@ -70,7 +61,6 @@ export default function SessionReport({ report, onClose }) {
         ) : (
           <p style={{ color: 'var(--muted)', fontStyle: 'italic', marginTop: 12 }}>Not enough data (the game ran under a minute).</p>
         )}
-      </motion.div>
-    </motion.div>
+    </Dialog>
   );
 }

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ArrowRight, ArrowLeft, FolderPlus, Globe, KeyRound, Joystick, Sparkles, Cpu } from 'lucide-react';
 import { HornLogo } from './Shell.jsx';
+import { Dialog } from './ui.jsx';
 import { REGIONS } from '../api.js';
 
 // First-run setup for new users (public app: every user has their own PC, Steam account and folders).
@@ -75,9 +76,8 @@ export default function Welcome({ settings, saveSettings, onDone }) {
   const last = step === steps.length - 1;
 
   return (
-    <motion.div className="scrim" style={{ alignItems: 'center', zIndex: 70 }} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-      <motion.div className="sheet glass" style={{ width: 640, padding: 40, minHeight: 470, display: 'flex', flexDirection: 'column' }}
-        initial={{ scale: 0.92, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} transition={{ type: 'spring', stiffness: 240, damping: 24 }}>
+    <Dialog width={640} scrimStyle={{ alignItems: 'center', zIndex: 70 }} sheetStyle={{ padding: 40, minHeight: 470, display: 'flex', flexDirection: 'column' }}
+      initial={{ scale: 0.92, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ opacity: 1, scale: 1 }}>
         <div style={{ flex: 1 }}>
           <AnimatePresence mode="wait">
             <motion.div key={step} initial={{ opacity: 0, x: 40 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -40 }} transition={{ duration: 0.25 }}>
@@ -93,7 +93,6 @@ export default function Welcome({ settings, saveSettings, onDone }) {
           {step > 0 && <button className="btn" onClick={() => setStep(step - 1)}><ArrowLeft size={15} />Back</button>}
           <button className="btn gold" onClick={() => (last ? finish() : setStep(step + 1))}>{last ? 'Enter Gjallarhorn' : 'Next'}<ArrowRight size={15} /></button>
         </div>
-      </motion.div>
-    </motion.div>
+    </Dialog>
   );
 }

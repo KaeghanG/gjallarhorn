@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Dices, Play, RotateCw, Clock, X } from 'lucide-react';
-import { Img } from './ui.jsx';
+import { Img, Dialog, spring } from './ui.jsx';
 import { steamDetails, steamImg } from '../api.js';
 
 const genreCache = new Map(); // appid -> [genre names]
@@ -80,9 +80,8 @@ export default function Roulette({ library, onClose }) {
   const p = pick && pt[pick.key];
 
   return (
-    <motion.div className="scrim" onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} style={{ alignItems: 'center' }}>
-      <motion.div className="sheet glass" style={{ width: 760, padding: 32 }} onClick={(e) => e.stopPropagation()}
-        initial={{ scale: 0.92, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.95, opacity: 0 }} transition={{ type: 'spring', stiffness: 260, damping: 24 }}>
+    <Dialog onClose={onClose} width={760} sheetStyle={{ padding: 32 }} scrimStyle={{ alignItems: 'center' }}
+      initial={{ scale: 0.92, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.95, opacity: 0 }} transition={spring}>
         <button className="icon-btn close" onClick={onClose}><X size={18} /></button>
         <div className="eyebrow">The Norns decide</div>
         <h2 className="h-title" style={{ marginBottom: 18 }}>What should I play tonight?</h2>
@@ -116,7 +115,6 @@ export default function Roulette({ library, onClose }) {
             <div className="muted" style={{ fontSize: 13 }}>{(genres[pick.appid] || []).slice(0, 3).join(' · ')}{p ? ` · ${Math.round(p.total / 3600000 * 10) / 10} h played` : ' · never played in Gjallarhorn'}</div>
           </motion.div>
         )}
-      </motion.div>
-    </motion.div>
+    </Dialog>
   );
 }

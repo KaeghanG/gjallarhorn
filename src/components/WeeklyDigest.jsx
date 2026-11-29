@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence } from 'framer-motion';
+import { Dialog } from './ui.jsx';
 import { fmtMinutes } from '../format.js';
 
 // ISO week key, e.g. "2026-1" - uses the ISO week-YEAR (from the same Thursday-adjusted date as the week number itself), not the
@@ -54,10 +55,7 @@ export default function WeeklyDigest() {
   return (
     <AnimatePresence>
       {show && (
-        <motion.div className="scrim" onClick={() => setShow(false)} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-          <motion.div className="sheet glass" style={{ width: 640, padding: 32, maxWidth: '90vw' }}
-            initial={{ opacity: 0, y: 40, scale: 0.95 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 40, scale: 0.95 }}
-            transition={{ type: 'spring', stiffness: 240, damping: 24 }} onClick={(e) => e.stopPropagation()}>
+        <Dialog onClose={() => setShow(false)} width={640} maxWidth="90vw" sheetStyle={{ padding: 32 }}>
             <div className="section-head" style={{ marginTop: 0 }}>
               <span className="rune">ᚹ</span>
               <h2>Your week in gaming</h2>
@@ -82,8 +80,7 @@ export default function WeeklyDigest() {
               </div>
             </div>
             <button className="btn" onClick={() => setShow(false)}>Close</button>
-          </motion.div>
-        </motion.div>
+        </Dialog>
       )}
     </AnimatePresence>
   );

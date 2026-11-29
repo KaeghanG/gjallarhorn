@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Play, Plus, RefreshCw, Search, WandSparkles, FolderOpen, X, Pencil, Trash2, Zap, CloudDownload, TriangleAlert, Dices, Activity, Star, List, LayoutGrid, Eye, EyeOff, Volume2, VolumeX } from 'lucide-react';
-import { PageHead, TiltCard, Img, Skeletons, Empty, stagger, rise, useToast } from '../components/ui.jsx';
+import { PageHead, TiltCard, Img, Skeletons, Empty, stagger, rise, useToast, Dialog, spring } from '../components/ui.jsx';
 import Optimizer from '../components/Optimizer.jsx';
 import SavesPanel from '../components/SavesPanel.jsx';
 import LaunchOptions from '../components/LaunchOptions.jsx';
@@ -211,10 +211,9 @@ function GameSheet({ game, onClose, onEdit, refreshLibrary, openReport, fav, isH
     refreshLibrary();
   };
   return (
-    <motion.div className="scrim" onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-      <motion.div className="sheet" onClick={(e) => e.stopPropagation()}
-        initial={{ opacity: 0, y: 60, scale: 0.94 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 40, scale: 0.96 }}
-        transition={{ type: 'spring', stiffness: 220, damping: 26 }}>
+    <Dialog onClose={onClose} glass={false}
+      initial={{ opacity: 0, y: 60, scale: 0.94 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 40, scale: 0.96 }}
+      transition={{ type: 'spring', stiffness: 220, damping: 26 }}>
         <button className="icon-btn close" onClick={onClose}><X size={18} /></button>
         <div className="sheet-hero" style={{ height: info ? 470 : 300, transition: 'height .5s ease' }}>
           <Img className="ken" srcs={[game.hero, game.appid && steamImg.hero(game.appid), game.header, game.cover]} alt=""
@@ -261,8 +260,7 @@ function GameSheet({ game, onClose, onEdit, refreshLibrary, openReport, fav, isH
           <div style={{ height: 26 }} />
           <Optimizer game={game} />
         </div>
-      </motion.div>
-    </motion.div>
+    </Dialog>
   );
 }
 
@@ -300,9 +298,8 @@ function CustomGameModal({ initial, onClose, onSaved }) {
     </label>
   );
   return (
-    <motion.div className="scrim" onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} style={{ alignItems: 'center' }}>
-      <motion.div className="sheet glass" style={{ width: 620, padding: 30 }} onClick={(e) => e.stopPropagation()}
-        initial={{ opacity: 0, scale: 0.92, y: 30 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.95 }} transition={{ type: 'spring', stiffness: 260, damping: 24 }}>
+    <Dialog onClose={onClose} width={620} scrimStyle={{ alignItems: 'center' }} sheetStyle={{ padding: 30 }}
+      initial={{ opacity: 0, scale: 0.92, y: 30 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.95 }} transition={spring}>
         <div className="eyebrow">Custom launcher</div>
         <h2 className="h-title" style={{ fontSize: 24, marginBottom: 20 }}>{initial.id ? 'Edit game' : 'Add any game'}</h2>
         {field('Executable', 'exe', 'C:\\Games\\MyGame\\game.exe', <button className="btn" onClick={pick}><FolderOpen size={15} />Browse</button>)}
@@ -315,7 +312,6 @@ function CustomGameModal({ initial, onClose, onSaved }) {
           <button className="btn ghost" onClick={onClose}>Cancel</button>
           <button className="btn gold" disabled={!g.exe || !g.name} onClick={save}><Zap size={15} />{initial.id ? 'Save' : 'Add to library'}</button>
         </div>
-      </motion.div>
-    </motion.div>
+    </Dialog>
   );
 }

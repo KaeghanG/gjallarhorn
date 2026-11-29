@@ -14,6 +14,23 @@ export const rise = {
   show: { opacity: 1, y: 0, scale: 1, filter: 'blur(0px)', transition: { type: 'spring', stiffness: 220, damping: 24 } },
 };
 
+// Centered modal: a dimmed backdrop (click to close, when onClose is given) behind a spring-animated glass sheet.
+// Shared by every scrim+sheet dialog in the app (they used to each carry their own near-identical copy of this).
+// The caller still owns its own AnimatePresence/conditional mount - this is just the two motion.divs.
+export function Dialog({ children, onClose, width, maxWidth, glass = true, scrimStyle, sheetStyle, after,
+  initial = { opacity: 0, y: 40, scale: 0.95 }, animate = { opacity: 1, y: 0, scale: 1 }, exit = { opacity: 0, y: 40, scale: 0.95 },
+  transition = { type: 'spring', stiffness: 240, damping: 24 } }) {
+  return (
+    <motion.div className="scrim" onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} style={scrimStyle}>
+      <motion.div className={glass ? 'sheet glass' : 'sheet'} style={{ width, maxWidth, ...sheetStyle }}
+        initial={initial} animate={animate} exit={exit} transition={transition} onClick={(e) => e.stopPropagation()}>
+        {children}
+      </motion.div>
+      {after}
+    </motion.div>
+  );
+}
+
 // 3D tilt card with a cursor-following shine. Usage: <TiltCard className="card ..." onClick>...</TiltCard>
 export function TiltCard({ children, className = 'card', onClick, max = 8, style, ...rest }) {
   const ref = useRef(null);
