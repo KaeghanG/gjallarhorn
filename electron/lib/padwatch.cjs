@@ -203,13 +203,15 @@ function startLinux(combo, onCombo, onState, onGuide, onType, onBpm) {
   const mask = COMBOS[combo] ?? COMBOS['back+start'];
   const pads = discoverPads();
   const st = { btn: 0, lx: 0, ly: 0, hatX: 0, hatY: 0, any: false };
-  let heldSince = 0, guideHeld = false, bpmCountdown = 0, lastLine = null, reportedFamily = '';
+  let heldSince = 0, firedForThisHold = false, guideHeld = false, bpmCountdown = 0, lastLine = null, reportedFamily = '';
   const dpadMask = BITS.up | BITS.down | BITS.left | BITS.right;
   const liveButtons = () => (st.btn & ~dpadMask) | (st.hatX < 0 ? BITS.left : 0) | (st.hatX > 0 ? BITS.right : 0) | (st.hatY < 0 ? BITS.up : 0) | (st.hatY > 0 ? BITS.down : 0);
   const tick = () => {
     const btn = liveButtons();
-    if (mask !== 0 && st.any && (btn & mask) === mask) { heldSince ||= Date.now(); if (Date.now() - heldSince > 900) { heldSince = -Infinity; onCombo(); } }
-    else if (heldSince !== -Infinity) heldSince = 0;
+    // firedForThisHold (not a sentinel timestamp) gates the fire - Date.now() - heldSince keeps growing past 900 for
+    // as long as the combo stays held, so without a separate flag this would re-fire on every single 25ms tick.
+    if (mask !== 0 && st.any && (btn & mask) === mask) { heldSince ||= Date.now(); if (!firedForThisHold && Date.now() - heldSince > 900) { firedForThisHold = true; onCombo(); } }
+    else { heldSince = 0; firedForThisHold = false; }
     if (bpmCountdown > 0) { bpmCountdown--; if (bpmCountdown % 5 === 0 && closeSteamBigPicture() > 0 && onBpm) onBpm(); }
     if (st.any && reportedFamily !== 'linux') { reportedFamily = 'linux'; if (onType) onType('generic'); } // no per-vendor family distinction needed (see header comment)
     const line = st.any ? `${btn},${st.lx},${st.ly}` : 'none';
