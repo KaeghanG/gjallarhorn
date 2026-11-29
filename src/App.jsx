@@ -154,7 +154,7 @@ function Inner() {
 
   const openGame = useCallback((g) => setDetail(g), []);
 
-  // Couch mode: sidebar button or hold Start+Select on a controller.
+  // Couch mode: sidebar button or hold both stick clicks (L3+R3) on a controller.
   const [couch, setCouch] = useState(false);
   const openCouch = useCallback(() => setCouch(true), []);
   usePadCombo(openCouch);

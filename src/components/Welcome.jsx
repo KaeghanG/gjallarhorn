@@ -68,7 +68,7 @@ export default function Welcome({ settings, saveSettings, onDone }) {
       <Sparkles size={44} color="var(--gold)" />
       <h2 className="h-title" style={{ marginTop: 14 }}>You're ready</h2>
       <p className="muted" style={{ lineHeight: 1.8 }}>
-        Tips: press <b>{(settings.quickHotkey || 'Control+Shift+Space').replace('Control', 'Ctrl').replace('Super', 'Win')}</b> anywhere to launch a game in a second. Hold <b>Start + Select</b> on a controller for Couch mode.
+        Tips: press <b>{(settings.quickHotkey || 'Control+Shift+Space').replace('Control', 'Ctrl').replace('Super', 'Win')}</b> anywhere to launch a game in a second. Click both sticks (<b>L3 + R3</b>) and hold on a controller for Couch mode.
         Open any game in your Library to tune it for your PC.
       </p>
     </>,

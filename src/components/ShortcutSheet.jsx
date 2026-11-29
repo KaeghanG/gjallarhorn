@@ -31,7 +31,7 @@ export default function ShortcutSheet({ open, onClose }) {
 
           <div className="eyebrow" style={{ marginBottom: 8, marginTop: 18 }}>Controller</div>
           {[
-            { label: 'Open Couch mode (hold both ~0.7s)', keys: ['Select', 'Start'] },
+            { label: 'Open Couch mode (hold both ~0.7s)', keys: ['L3', 'R3'] },
             { label: 'Open in-game menu while running (hold)', keys: ['Back', 'Start'] },
             { label: 'Navigate couch mode menus', keys: ['D-pad'] },
             { label: 'Confirm / select in couch mode', keys: ['A'] },
