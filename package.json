@@ -12,7 +12,8 @@
     "build": "vite build",
     "start": "electron .",
     "package": "vite build && electron-builder --win nsis",
-    "package:dir": "vite build && electron-builder --win dir"
+    "package:dir": "vite build && electron-builder --win dir",
+    "package:linux": "vite build && electron-builder --linux pacman AppImage"
   },
   "devDependencies": {
     "@fontsource-variable/manrope": "^5.3.0",
@@ -56,6 +57,20 @@
       "artifactName": "Gjallarhorn-Setup-${version}.exe",
       "installerIcon": "build/icon.ico",
       "uninstallerIcon": "build/icon.ico"
+    },
+    "linux": {
+      "target": ["pacman", "AppImage"],
+      "executableName": "gjallarhorn",
+      "icon": "build/icon.png",
+      "category": "Game",
+      "synopsis": "Norse-themed game hub",
+      "description": "One launcher for Steam, Epic (via Heroic/legendary), GOG, and anything Lutris manages - price comparison, library, couch mode, emulators.",
+      "maintainer": "Gjallarhorn contributors",
+      "vendor": "Gjallarhorn contributors",
+      "artifactName": "Gjallarhorn-${version}.${ext}"
+    },
+    "pacman": {
+      "depends": ["gtk3", "nss", "libnotify", "libxss"]
     }
   },
   "dependencies": {

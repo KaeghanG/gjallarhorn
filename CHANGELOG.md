@@ -3,6 +3,12 @@
 ## Unreleased
 
 **New**
+- Linux build (Arch/Hyprland focused - see docs/LINUX.md): `npm run package:linux` or the repo-root PKGBUILD. Steam/
+  Epic (via Heroic)/GOG/Lutris-managed library scanning and launching, couch mode, hardware/volume/battery/power,
+  and the in-game overlay hotkey (via raw evdev, since a focused-window requirement would break "from anywhere").
+  Untested on a real machine so far - window placement/focus (hyprctl) and controller stick scaling are the most
+  likely things to need a follow-up fix. OptiScaler and Game Bar clip recording have no Linux equivalent and are
+  disabled there rather than guessed at.
 - Discord Rich Presence (Settings > Discord): shows "Playing X" on your Discord profile while you play. Needs a free one-time Discord application ID (instructions in Settings); sets only your own status, never reads friends, servers or messages
 - "Find me a game" in Store & Deals: pick a genre plus any mood/feature tags (Souls-like, Roguelike, Cozy, Co-op, 50+ more) and get matching games straight from Steam's own tag search
 - Launch profiles: save named sets of launch arguments per game; the active one is added on Play (desktop: Library > game > Launch profiles; couch: Options > Launch profile)
