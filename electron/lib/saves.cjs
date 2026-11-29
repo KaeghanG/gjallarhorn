@@ -7,11 +7,14 @@ const { execFileSync } = require('child_process');
 const { app } = require('electron');
 const net = require('./net.cjs');
 const { findPage } = require('./wiki.cjs');
+const { isLinux } = require('./platform.cjs');
+const library = require('./library.cjs');
 
 const API = 'https://www.pcgamingwiki.com/w/api.php';
 const KEEP = 10;
 
-function steamRoot() {
+const steamRoot = () => (isLinux ? library.steamRoot() : winSteamRoot());
+function winSteamRoot() {
   try {
     const out = execFileSync('reg', ['query', 'HKCU\\Software\\Valve\\Steam', '/v', 'SteamPath'], { encoding: 'utf8' });
     const m = out.match(/SteamPath\s+REG_SZ\s+(.+)/);
@@ -20,10 +23,37 @@ function steamRoot() {
   return 'C:\\Program Files (x86)\\Steam';
 }
 
+// PCGamingWiki's save-location data is Windows-only, but a Windows game run through Proton actually keeps the exact
+// same Windows-style folder layout - just inside its own fake "C:\" (the Proton prefix), not the Linux home directory.
+// This only covers Steam/Proton (game.appid), the common case for an Arch gamer - Lutris/Heroic manage their own
+// prefixes elsewhere, and the wiki's actual "Linux" section (for native ports) isn't scraped at all. Both are known
+// gaps rather than attempted here, given how many different prefix-management schemes would need covering.
+function protonUserProfile(game) {
+  if (game.source !== 'steam' || !game.appid) return null;
+  const root = steamRoot();
+  if (!root) return null;
+  const pfx = path.join(root, 'steamapps', 'compatdata', String(game.appid), 'pfx', 'drive_c', 'users', 'steamuser');
+  return fs.existsSync(pfx) ? pfx : null;
+}
+
 // Expand {{p|...}} placeholders used on PCGamingWiki.
 function expand(raw, game) {
-  const home = os.homedir();
-  const map = {
+  const winHome = isLinux ? protonUserProfile(game) : null;
+  const home = winHome || os.homedir();
+  const map = isLinux ? {
+    userprofile: home,
+    'userprofile\\documents': path.join(home, 'Documents'),
+    'userprofile\\appdata\\locallow': path.join(home, 'AppData', 'LocalLow'),
+    appdata: path.join(home, 'AppData', 'Roaming'),
+    localappdata: path.join(home, 'AppData', 'Local'),
+    // These three resolve relative to the prefix's drive_c when there IS one; otherwise they're meaningless on Linux
+    // (there's no real analogue to Windows's shared ProgramData/Public outside a Proton prefix) and just won't match.
+    public: winHome ? path.join(path.dirname(winHome), 'Public') : null,
+    programdata: winHome ? path.join(path.dirname(path.dirname(winHome)), 'ProgramData') : null,
+    windir: winHome ? path.join(path.dirname(path.dirname(winHome)), 'windows') : null,
+    game: game.dir,
+    steam: steamRoot(),
+  } : {
     userprofile: home,
     'userprofile\\documents': path.join(home, 'Documents'),
     'userprofile\\appdata\\locallow': path.join(home, 'AppData', 'LocalLow'),
@@ -42,20 +72,24 @@ function expand(raw, game) {
     unresolved = true;
     return `<${k}>`;
   });
-  p = p.replace(/<ref[\s\S]*?(<\/ref>|\/>)/g, '').replace(/\{\{[^}]*\}\}/g, '').replace(/\//g, '\\').trim();
+  // The wiki's paths are always backslash-separated; on Linux they still need to become real forward-slash
+  // filesystem paths once resolved (whether inside a Proton prefix or, for an unresolved placeholder, nowhere real).
+  p = p.replace(/<ref[\s\S]*?(<\/ref>|\/>)/g, '').replace(/\{\{[^}]*\}\}/g, '').trim();
+  p = isLinux ? p.replace(/\\/g, '/') : p.replace(/\//g, '\\');
   // Steam user id folders: pick every numeric folder that exists.
   return { path: p, unresolved, hasUid: /<uid>|<user ?id>/i.test(p) };
 }
 
 function globExisting(p) {
-  // Supports one wildcard segment like ...\<uid>\... or *
-  const parts = p.split('\\');
+  // Supports one wildcard segment like .../<uid>/... or *
+  const sep = isLinux ? '/' : '\\';
+  const parts = p.split(sep);
   const idx = parts.findIndex((s) => /^<.*>$|\*/.test(s));
   if (idx < 0) return fs.existsSync(p) ? [p] : [];
-  const base = parts.slice(0, idx).join('\\');
+  const base = parts.slice(0, idx).join(sep);
   let ents = [];
   try { ents = fs.readdirSync(base, { withFileTypes: true }).filter((e) => e.isDirectory()); } catch { return []; }
-  return ents.flatMap((e) => globExisting([base, e.name, ...parts.slice(idx + 1)].join('\\')));
+  return ents.flatMap((e) => globExisting([base, e.name, ...parts.slice(idx + 1)].join(sep)));
 }
 
 // Split on | that are not inside nested {{ }}.
@@ -90,10 +124,16 @@ async function locations(game) {
 // ---------- backup / restore ----------
 const rootFor = (settingsRoot) => settingsRoot || path.join(os.homedir(), 'Documents', 'Gjallarhorn Saves');
 const safe = (s) => s.replace(/[<>:"/\\|?*™®©]/g, '').trim();
+// Windows tar is actually bsdtar (ships with Win10+), which writes real zip when -a sees a .zip extension. The
+// default `tar` on Linux is GNU tar, which can't produce zip format at all via -a (it only auto-picks a COMPRESSION
+// filter like gzip/xz from the suffix, never a different archive container) - using .zip there would either error or
+// silently write a plain tar mislabeled as zip. Explicit gzip + a matching .tar.gz extension avoids both problems.
+const EXT = isLinux ? '.tar.gz' : '.zip';
+const archiveArgs = (dest, cwd, entry) => (isLinux ? ['-czf', dest, '-C', cwd, entry] : ['-a', '-c', '-f', dest, '-C', cwd, entry]);
+const extractArgs = (file, target) => (isLinux ? ['-xzf', file, '-C', target] : ['-x', '-f', file, '-C', target]);
 
 function zipDir(src, dest) {
-  // Windows tar (bsdtar) writes zip when the file ends in .zip and -a is used.
-  execFileSync('tar', ['-a', '-c', '-f', dest, '-C', src, '.'], { stdio: 'ignore' });
+  execFileSync('tar', archiveArgs(dest, src, '.'), { stdio: 'ignore' });
 }
 
 async function backup(game, { root, paths, tag = '' } = {}) {
@@ -108,9 +148,9 @@ async function backup(game, { root, paths, tag = '' } = {}) {
   const made = [];
   sources.forEach((src, i) => {
     const isDir = fs.statSync(src).isDirectory();
-    const dest = path.join(dir, `${stamp}${tag}${sources.length > 1 ? `_${i + 1}` : ''}.zip`);
+    const dest = path.join(dir, `${stamp}${tag}${sources.length > 1 ? `_${i + 1}` : ''}${EXT}`);
     if (isDir) zipDir(src, dest);
-    else execFileSync('tar', ['-a', '-c', '-f', dest, '-C', path.dirname(src), path.basename(src)], { stdio: 'ignore' });
+    else execFileSync('tar', archiveArgs(dest, path.dirname(src), path.basename(src)), { stdio: 'ignore' });
     fs.writeFileSync(dest + '.json', JSON.stringify({ source: src, isDir, game: game.name, at: Date.now() }));
     made.push(dest);
   });
@@ -119,7 +159,7 @@ async function backup(game, { root, paths, tag = '' } = {}) {
 }
 
 function prune(dir) {
-  const zips = fs.readdirSync(dir).filter((f) => f.endsWith('.zip')).sort().reverse();
+  const zips = fs.readdirSync(dir).filter((f) => f.endsWith(EXT)).sort().reverse();
   for (const z of zips.slice(KEEP * 3)) {
     try { fs.unlinkSync(path.join(dir, z)); fs.unlinkSync(path.join(dir, z + '.json')); } catch {}
   }
@@ -133,7 +173,7 @@ function prune(dir) {
 function list(game, root) {
   const dir = path.join(rootFor(root), safe(game.name));
   let files = [];
-  try { files = fs.readdirSync(dir).filter((f) => f.endsWith('.zip')).sort().reverse(); } catch {}
+  try { files = fs.readdirSync(dir).filter((f) => f.endsWith(EXT)).sort().reverse(); } catch {}
   return {
     dir,
     backups: files.map((f) => {
@@ -151,7 +191,7 @@ async function restore(game, file, root) {
   if (fs.existsSync(meta.source)) await backup(game, { root, paths: [meta.source], tag: '_before-restore' });
   const target = meta.isDir ? meta.source : path.dirname(meta.source);
   fs.mkdirSync(target, { recursive: true });
-  execFileSync('tar', ['-x', '-f', file, '-C', target], { stdio: 'ignore' });
+  execFileSync('tar', extractArgs(file, target), { stdio: 'ignore' });
   return { restoredTo: target };
 }
 

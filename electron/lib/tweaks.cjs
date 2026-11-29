@@ -9,6 +9,7 @@ const path = require('path');
 const os = require('os');
 const { execFileSync } = require('child_process');
 const { app } = require('electron');
+const { isLinux } = require('./platform.cjs');
 
 // ---------- detection ----------
 function safeReaddir(d) {
@@ -53,7 +54,15 @@ function detect(game) {
     }
   }
   if (info.engine === 'unreal') {
-    const la = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+    // This only ever matches a Windows build (Win64/*.exe - a native Linux Unreal build has no .exe at all, a
+    // different Binaries/Linux layout), so on Linux it's necessarily a Proton game - its "AppData\Local" is the fake
+    // one inside the Proton prefix, not a real (nonexistent) ~/AppData/Local on the actual Linux filesystem.
+    let la = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+    if (isLinux && game.source === 'steam' && game.appid) {
+      const root = require('./library.cjs').steamRoot();
+      const pfx = root && path.join(root, 'steamapps', 'compatdata', String(game.appid), 'pfx', 'drive_c', 'users', 'steamuser', 'AppData', 'Local');
+      if (pfx && fs.existsSync(pfx)) la = pfx;
+    }
     const docs = path.join(os.homedir(), 'Documents', 'My Games');
     const cands = [];
     for (const base of [path.join(la, info.project), path.join(docs, info.project)]) {
@@ -188,6 +197,9 @@ const CATALOG = [
 function catalogFor(info, hw, tune) {
   const val = (v) => (typeof v === 'function' ? v(hw, tune) : v);
   return CATALOG
+    // win-gpu/win-fso are registry tweaks for concepts that don't exist under Wayland at all (GPU preference, DWM
+    // fullscreen optimizations) - same reasoning as perf.cjs's fsoSet()/main.cjs's preferDiscreteGpu() no-ops.
+    .filter((t) => !(isLinux && t.id.startsWith('win-')))
     .filter((t) => (t.engine === 'any' || t.engine === info.engine) && (!t.availableIf || t.availableIf(hw, tune)))
     .map(({ ops, recommendedIf, availableIf, ...rest }) => ({
       ...rest, title: val(rest.title), desc: val(rest.desc),

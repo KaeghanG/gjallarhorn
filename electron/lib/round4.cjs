@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
 const net = require('./net.cjs');
+const { isLinux, which } = require('./platform.cjs');
 
 // ---------- Key shops via GG.deals ----------
 // G2A and Loaded (formerly CDKeys) block automated access, so we never scrape them. GG.deals tracks official stores AND key shops
@@ -67,16 +68,34 @@ async function steamFriends({ steamKey, steamId }) {
 }
 
 // ---------- Storage ----------
+// path.parse(dir).root is a drive letter on Windows but always just "/" on Linux regardless of which filesystem a
+// game actually lives on - mountPointOf() resolves the real mount point instead (the longest /proc/mounts entry that
+// prefixes the path), so a second drive mounted at e.g. /mnt/games still gets its own grouping.
+let mountsCache = null;
+function linuxMounts() {
+  if (mountsCache) return mountsCache;
+  try {
+    mountsCache = fs.readFileSync('/proc/mounts', 'utf8').split('\n').map((l) => l.split(' ')[1]).filter(Boolean)
+      .map((m) => m.replace(/\\(\d{3})/g, (_, o) => String.fromCharCode(parseInt(o, 8)))) // /proc/mounts octal-escapes spaces etc.
+      .sort((a, b) => b.length - a.length); // longest (most specific) first
+  } catch { mountsCache = ['/']; }
+  return mountsCache;
+}
+function driveRoot(dir) {
+  if (!dir) return null;
+  if (isLinux) return linuxMounts().find((m) => dir === m || dir.startsWith(m.endsWith('/') ? m : m + '/')) || '/';
+  return path.parse(dir).root.toUpperCase();
+}
 function storage(games) {
-  const roots = [...new Set(games.map((g) => (g.dir ? path.parse(g.dir).root.toUpperCase() : null)).filter(Boolean))];
-  if (!roots.includes('C:\\')) roots.unshift('C:\\');
+  const roots = [...new Set(games.map((g) => driveRoot(g.dir)).filter(Boolean))];
+  if (!isLinux && !roots.includes('C:\\')) roots.unshift('C:\\');
   const drives = roots.map((root) => {
     try { const s = fs.statfsSync(root); return { root, freeBytes: s.bavail * s.bsize, totalBytes: s.blocks * s.bsize }; }
     catch { return null; }
   }).filter(Boolean);
   return {
     drives,
-    games: games.map((g) => ({ key: g.key, name: g.name, source: g.source, appid: g.appid, dir: g.dir, sizeBytes: g.sizeBytes || 0, lastPlayed: g.lastPlayed || 0, drive: g.dir ? path.parse(g.dir).root.toUpperCase() : null })),
+    games: games.map((g) => ({ key: g.key, name: g.name, source: g.source, appid: g.appid, dir: g.dir, sizeBytes: g.sizeBytes || 0, lastPlayed: g.lastPlayed || 0, drive: driveRoot(g.dir) })),
   };
 }
 function uninstallUri(game) {
@@ -87,6 +106,7 @@ function uninstallUri(game) {
 
 // ---------- AI <-> Gaming switch: unload Ollama models from VRAM while a game runs ----------
 function ollamaExe() {
+  if (isLinux) return which('ollama') || 'ollama'; // Ollama's install script puts it on PATH either way (/usr/local/bin or /usr/bin)
   const p = path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Ollama', 'ollama.exe');
   return fs.existsSync(p) ? p : 'ollama';
 }

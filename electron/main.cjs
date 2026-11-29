@@ -670,10 +670,17 @@ handle('win:fullscreen', (on) => {
 handle('power:action', (what) => {
   const { execFile } = require('child_process');
   const run = (cmd, args) => execFile(cmd, args, { windowsHide: true }, () => {});
+  if (what === 'quit') { app.quit(); return true; }
+  if (isLinux) {
+    if (what === 'sleep') run('systemctl', ['suspend']);
+    else if (what === 'restart') run('systemctl', ['reboot']);
+    else if (what === 'shutdown') run('systemctl', ['poweroff']);
+    else throw new Error('Unknown action');
+    return true;
+  }
   if (what === 'sleep') run('rundll32.exe', ['powrprof.dll,SetSuspendState', '0,1,0']);
   else if (what === 'restart') run('shutdown', ['/r', '/t', '5']);
   else if (what === 'shutdown') run('shutdown', ['/s', '/t', '5']);
-  else if (what === 'quit') app.quit();
   else throw new Error('Unknown action');
   return true;
 });
