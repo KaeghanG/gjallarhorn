@@ -122,10 +122,15 @@ async function achievementsPublic(appid, steamId) {
   let xml = '';
   try { xml = await net.get(`https://steamcommunity.com/profiles/${id}/stats/${String(appid).replace(/\D/g, '')}/?xml=1&l=english`, { asText: true, fresh: true }); } catch (e) { return { unlocked: 0, total: 0, list: [], error: e.message }; }
   if (typeof xml !== 'string') return { unlocked: 0, total: 0, list: [], error: 'Unexpected response' };
+  // Global rarity needs no API key (unlike GetPlayerAchievements), so it's available even without one in Settings.
+  const pct = await net.get(`https://api.steampowered.com/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/?gameid=${String(appid).replace(/\D/g, '')}`)
+    .then((r) => new Map((r?.achievementpercentages?.achievements || []).map((a) => [a.name, Number(a.percent)])))
+    .catch(() => new Map());
   const tag = (s, t) => { const m = new RegExp(`<${t}>(?:<!\\[CDATA\\[)?([\\s\\S]*?)(?:\\]\\]>)?</${t}>`).exec(s); return m ? m[1].trim() : ''; };
   const list = [...xml.matchAll(/<achievement closed="(\d)">([\s\S]*?)<\/achievement>/g)].map((m) => {
     const unlocked = m[1] === '1', b = m[2], ts = Number(tag(b, 'unlockTimestamp'));
-    return { id: tag(b, 'apiname') || tag(b, 'name'), name: tag(b, 'name'), desc: tag(b, 'description'), icon: tag(b, unlocked ? 'iconClosed' : 'iconOpen') || null, unlocked, unlockTime: ts ? ts * 1000 : null, percent: null };
+    const apiname = tag(b, 'apiname');
+    return { id: apiname || tag(b, 'name'), name: tag(b, 'name'), desc: tag(b, 'description'), icon: tag(b, unlocked ? 'iconClosed' : 'iconOpen') || null, unlocked, unlockTime: ts ? ts * 1000 : null, percent: pct.has(apiname) ? pct.get(apiname) : null };
   });
   return { unlocked: list.filter((a) => a.unlocked).length, total: list.length, list, error: list.length ? null : 'No achievements available' };
 }

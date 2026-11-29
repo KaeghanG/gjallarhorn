@@ -22,11 +22,12 @@ export const REGIONS = [
   ['IN', 'India'], ['TR', 'Türkiye'], ['ZA', 'South Africa'], ['PH', 'Philippines'], ['SG', 'Singapore'],
 ];
 
-// USD (CheapShark) prices.
+// USD (CheapShark/GG.deals) prices - always USD regardless of the user's region, unlike moneyIn below,
+// so every caller is prefixed "US$" rather than a bare "$" that would look like it follows the user's region.
 export const money = (v) => {
   const n = Number(v);
   if (!isFinite(n)) return '—';
-  return n === 0 ? 'Free' : `$${n.toFixed(2)}`;
+  return n === 0 ? 'Free' : `US$${n.toFixed(2)}`;
 };
 // Regional prices (Steam gives cents + currency code).
 export const moneyIn = (cents, currency) => {

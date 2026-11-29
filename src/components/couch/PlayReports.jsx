@@ -1,10 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Activity, Thermometer, Cpu, Gauge } from 'lucide-react';
+import { fmtMinutes } from '../../format.js';
 
 // ---------- helpers ----------
 const nullDash = (v) => (v == null ? '—' : v);
-const fmtMin = (m) => (m == null ? '—' : `${m} min`);
 const durMs = (s, e) => {
   if (e && e > s) return e - s;
   const lastSample = s.samples?.[s.samples.length - 1];
@@ -169,7 +169,7 @@ export default function PlayReports({ bind, onClose }) {
                     <small>{new Date(s.start).toLocaleDateString()}</small>
                   </div>
                   <div className="muted" style={{ textAlign: 'right', minWidth: 50 }}>
-                    {fmtMin(s.minutes)}
+                    {fmtMinutes(s.minutes)}
                   </div>
                 </div>
               ))}

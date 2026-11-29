@@ -1,5 +1,6 @@
 import { motion } from 'framer-motion';
 import React from 'react';
+import Sparkline from './Sparkline.jsx';
 
 const fmtMin = (ms) => {
   const m = Math.round(ms / 60000);
@@ -7,52 +8,6 @@ const fmtMin = (ms) => {
 };
 
 const fmtDate = (ms) => new Date(ms).toLocaleString();
-
-function buildPath(samples, fn, w, h) {
-  const n = samples.length;
-  if (n < 2) return '';
-  const xStep = w / (n - 1);
-  return samples.map((s, i) =>
-    `${i === 0 ? 'M' : 'L'}${(i * xStep).toFixed(1)},${(h - (fn(s) / 100) * h).toFixed(1)}`
-  ).join(' ');
-}
-
-function lineSvg({ title, samples, strokeColor, yMin = 0 }) {
-  const n = samples.length;
-  if (n < 2) return null;
-  const W = 600, H = 140;
-  const vals = samples.map((s) => s[strokeColor === '#ff9a5c' ? 'temp' : 'util']);
-  yMin = Math.min(yMin, Math.floor(Math.min(...vals) / 10) * 10);
-  const yMax = Math.max(...vals, yMin + 10);
-  const pad = 28;
-  const gridLines = [];
-  const step = Math.ceil(yMax / 4) || 1;
-  for (let v = Math.ceil(yMin / step) * step; v <= yMax; v += step) {
-    const y = pad + ((yMax - v) / (yMax - yMin || 1)) * (H - pad * 2);
-    gridLines.push(<line key={v} x1={pad} y1={y} x2={W - pad} y2={y} stroke="var(--muted)" strokeWidth="0.5" opacity="0.3" />);
-  }
-  const axisLabels = [];
-  for (let v = Math.ceil(yMin / step) * step; v <= yMax; v += step) {
-    const y = pad + ((yMax - v) / (yMax - yMin || 1)) * (H - pad * 2);
-    axisLabels.push(<text key={`l${v}`} x={pad - 4} y={y + 4} textAnchor="end" fill="var(--muted)" fontSize="10">{Math.round(v)}</text>);
-  }
-  const pathD = samples.map((s, i) => {
-    const t = strokeColor === '#ff9a5c' ? s.temp : s.util;
-    const x = pad + (i / (n - 1)) * (W - pad * 2);
-    const y = pad + ((yMax - t) / (yMax - yMin || 1)) * (H - pad * 2);
-    return `${i === 0 ? 'M' : 'L'}${x.toFixed(1)},${y.toFixed(1)}`;
-  }).join(' ');
-  return (
-    <div style={{ marginTop: 20 }}>
-      <div className="eyebrow" style={{ marginBottom: 4 }}>{title}</div>
-      <svg viewBox={`0 ${pad - 8} ${W} ${H - pad + 8}`} style={{ width: '100%', height: 130, display: 'block' }}>
-        {gridLines}
-        {axisLabels}
-        <path d={pathD} fill="none" stroke={strokeColor} strokeWidth="2" strokeLinejoin="round" />
-      </svg>
-    </div>
-  );
-}
 
 export default function SessionReport({ report, onClose }) {
   if (!report) return null;
@@ -103,8 +58,8 @@ export default function SessionReport({ report, onClose }) {
               </div>
             </div>
 
-            {lineSvg({ title: 'GPU temperature °C', samples, strokeColor: '#ff9a5c', yMin: 40 })}
-            {lineSvg({ title: 'GPU load %', samples, strokeColor: '#3cf2b0' })}
+            <Sparkline title="GPU temperature °C" points={samples.filter((s) => s.temp != null).map((s) => ({ v: s.temp }))} color="#ff9a5c" />
+            <Sparkline title="GPU load %" points={samples.filter((s) => s.util != null).map((s) => ({ v: s.util }))} color="#3cf2b0" />
 
             <p style={{ marginTop: 20, color: 'var(--muted)', fontStyle: 'italic' }}>
               {maxT >= 87

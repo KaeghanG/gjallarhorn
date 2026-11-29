@@ -16,7 +16,7 @@ export default function DownloadsPage() {
   }, []);
   return (
     <div className="page">
-      <PageHead eyebrow="Steam" title="Downloads" sub="Games that are downloading, queued or waiting for an update." />
+      <PageHead eyebrow="Steam" title="Downloads" sub="Steam games that are downloading, queued or waiting for an update. Epic, GOG and other installs aren't tracked here." />
       <div style={{ margin: '12px 0 18px' }}><button className="btn sm" onClick={() => window.gjallar.dlMgr.open()}><ExternalLink size={13} />Open Steam's download manager (pause / resume)</button></div>
       {rows && !rows.length && <div className="muted">Nothing is downloading.</div>}
       <div style={{ display: 'grid', gap: 10, maxWidth: 820 }}>

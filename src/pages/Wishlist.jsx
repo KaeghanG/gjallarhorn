@@ -37,7 +37,7 @@ export default function Wishlist({ settings, saveSettings, openGame }) {
                     )}
                   </div>
                   <div style={{ display: 'flex', gap: 8, marginTop: 12, alignItems: 'center' }} onClick={(e) => e.stopPropagation()}>
-                    <span className="muted" style={{ fontSize: 12 }}>Alert under $</span>
+                    <span className="muted" style={{ fontSize: 12 }}>Alert under US$</span>
                     <input className="input" style={{ height: 30, width: 84, fontSize: 13, padding: '0 10px' }} type="number" step="0.01" min="0"
                       defaultValue={w.targetPrice ?? ''} placeholder="any"
                       onBlur={(e) => update(w.gameID, { targetPrice: e.target.value === '' ? null : Number(e.target.value) })} />

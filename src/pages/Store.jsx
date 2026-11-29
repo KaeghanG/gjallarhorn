@@ -99,7 +99,7 @@ export default function StorePage({ openGame, query, setQuery, library }) {
               {STORE_FILTERS.map((s) => <option key={s.ids} value={s.ids}>{s.label}</option>)}
             </select>
             <select className="input" value={max} onChange={(e) => setMax(Number(e.target.value))}>
-              {PRICES.map((p) => <option key={p} value={p}>{p === 0 ? 'Free only' : p === 60 ? 'Any price' : `Under $${p}`}</option>)}
+              {PRICES.map((p) => <option key={p} value={p}>{p === 0 ? 'Free only' : p === 60 ? 'Any price' : `Under US$${p}`}</option>)}
             </select>
           </div>
           {list.loading ? <Skeletons n={12} /> : list.error ? <div className="err">{list.error}</div> : !list.data?.length ? (

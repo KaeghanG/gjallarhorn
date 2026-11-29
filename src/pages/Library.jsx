@@ -57,7 +57,13 @@ export default function Library({ library, refreshLibrary, openRoulette, openRep
     if (src !== 'owned' || owned) return;
     window.gjallar.ownedList().then(setOwned, (e) => setOwned({ games: [], errors: [e.message] }));
   }, [src]);
-  const count = (s) => (s === 'owned' ? owned?.games.length ?? '' : s === 'favorites' ? favs.size : library.games.filter((g) => s === 'all' || g.source === s).length);
+  // Each branch mirrors the filter its own grid actually applies, so a chip's count never disagrees with what you see after typing a search.
+  const count = (s) => {
+    const match = (g) => g.name.toLowerCase().includes(q.toLowerCase());
+    if (s === 'owned') return owned ? owned.games.filter(match).length : '';
+    if (s === 'favorites') return library.games.filter((g) => favs.has(g.key) && match(g)).length;
+    return library.games.filter((g) => (s === 'all' || g.source === s) && match(g)).length;
+  };
 
   return (
     <>
@@ -108,7 +114,7 @@ export default function Library({ library, refreshLibrary, openRoulette, openRep
               </div>
               <span className="name">{favs.has(g.key) && <Star size={12} fill="var(--gold)" color="var(--gold)" style={{ marginRight: 6, verticalAlign: -1 }} />}{g.name}</span>
               <span className={`tag ${SRC[g.source].cls}`}>{SRC[g.source].label}</span>
-              <span className="muted" style={{ width: 90, fontSize: 12, textAlign: 'right' }}>{pt[g.key] ? `${Math.round(pt[g.key].total / 360000) / 10} h` : ''}</span>
+              <span className="muted" style={{ width: 90, fontSize: 12, textAlign: 'right' }}>{pt[g.key] ? `${(pt[g.key].total / 3600000).toFixed(1)} h` : ''}</span>
               <span className="muted" style={{ width: 80, fontSize: 12, textAlign: 'right' }}>{bytes(g.sizeBytes)}</span>
               <button className="btn sm gold" onClick={(e) => { e.stopPropagation(); window.gjallar.launchGame(g); }}><Play size={12} fill="currentColor" />Play</button>
             </motion.div>

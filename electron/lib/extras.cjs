@@ -12,7 +12,13 @@ const STEAM = 'https://api.steampowered.com';
 // ---------- Steam achievements ----------
 async function achievements(game, { steamKey, steamId }) {
   if (game.source !== 'steam' || !game.appid) return { steam: null, error: 'Achievements are available for Steam games.' };
-  if (!steamKey) return { steam: null, error: 'Add your Steam Web API key in Settings → Store accounts to see your achievements.' };
+  if (!steamKey) {
+    // No Web API key: fall back to the same public-profile scrape couch mode uses, rather than just refusing.
+    const pub = await require('./system.cjs').achievementsPublic(game.appid, steamId).catch((e) => ({ error: e.message }));
+    if (pub.error || !pub.list?.length) return { steam: null, error: pub.error || 'Add your Steam Web API key in Settings → Store accounts, or make your Game details public, to see your achievements.' };
+    const items = pub.list.map((a) => ({ id: a.id, name: a.name, desc: a.desc, icon: a.icon, iconGray: a.icon, achieved: a.unlocked, unlockTime: a.unlockTime, globalPct: a.percent, hidden: false }));
+    return { steam: { total: items.length, unlocked: pub.unlocked, items }, error: null };
+  }
   const id = steamId || steamUsers().find((u) => u.recent)?.id || steamUsers()[0]?.id;
   if (!id) return { steam: null, error: 'Could not find your SteamID.' };
   const k = encodeURIComponent(steamKey);

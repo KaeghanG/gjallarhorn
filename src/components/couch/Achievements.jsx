@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { Medal } from 'lucide-react';
+import { Medal, Gem } from 'lucide-react';
 import { Img } from '../ui.jsx';
 
 // Format ms epoch to a short date string.
@@ -11,20 +11,23 @@ const fmtDate = (ms) => {
 };
 
 // Build a single sorted array from the API response and pick one of unlocked / locked per row.
-function buildRows(list) {
+function buildRows(list, rarestFirst) {
   if (!list || !Array.isArray(list)) return { rows: [], unlocked: [], locked: [] };
   const unlocked = list.filter((a) => a.unlocked).sort((a, b) => (b.unlockTime || 0) - (a.unlockTime || 0));
   const locked = list.filter((a) => !a.unlocked);
   // Locked: non-hidden first (by name), then hidden at the end.
   const visibleLocked = locked.filter((a) => !a.hidden).sort((a, b) => a.name.localeCompare(b.name));
   const hiddenLocked = locked.filter((a) => a.hidden);
-  return { rows: [...unlocked, ...visibleLocked, ...hiddenLocked], unlocked, locked };
+  let rows = [...unlocked, ...visibleLocked, ...hiddenLocked];
+  if (rarestFirst) rows = [...rows].sort((a, b) => (a.percent ?? 101) - (b.percent ?? 101));
+  return { rows, unlocked, locked };
 }
 
 export default function Achievements({ game, bind, onClose }) {
   const [data, setData] = useState(null);
   const [sel, setSel] = useState(0);
   const [err, setErr] = useState('');
+  const [rarestFirst, setRarestFirst] = useState(false);
   const selRef = useRef(sel);
   selRef.current = sel;
 
@@ -34,7 +37,7 @@ export default function Achievements({ game, bind, onClose }) {
     }).catch((e) => { setErr(e.message); });
   }, [game.appid]);
 
-  const { rows, unlocked } = buildRows(data?.list || []);
+  const { rows, unlocked } = buildRows(data?.list || [], rarestFirst);
   const total = data?.total ?? 0;
   const unlockedCount = data?.unlocked ?? 0;
   const hasError = !!data?.error || err;
@@ -54,6 +57,7 @@ export default function Achievements({ game, bind, onClose }) {
 
   bind((btn) => {
     if (btn === 'b') return onClose();
+    if (btn === 'y') return setRarestFirst((v) => !v);
     if (rows.length === 0 || hasError || empty) return;
     if (btn === 'up') setSel((s) => Math.max(0, s - 1));
     if (btn === 'down') setSel((s) => Math.min(rows.length - 1, s + 1));
@@ -76,7 +80,7 @@ export default function Achievements({ game, bind, onClose }) {
         <Img srcs={game.hero} alt="" className="ken" />
       </div>
       <div className="inst-card" style={{ maxWidth: 640, maxHeight: "88vh" }}>
-        <div className="eyebrow">Achievements</div>
+        <div className="eyebrow">Achievements{rarestFirst ? ' · sorted by rarity' : ''}</div>
         <h1 className="h-title">Achievements — {game.title}</h1>
 
         {/* Progress summary */}
@@ -125,8 +129,9 @@ export default function Achievements({ game, bind, onClose }) {
                     )}
                   </div>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontWeight: 600, fontSize: 14, color: isUnlocked ? 'var(--ink)' : 'rgba(255,255,255,0.35)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      {a.name || 'Hidden achievement'}
+                    <div style={{ fontWeight: 600, fontSize: 14, color: isUnlocked ? 'var(--ink)' : 'rgba(255,255,255,0.35)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', display: 'flex', gap: 6, alignItems: 'center' }}>
+                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{a.name || 'Hidden achievement'}</span>
+                      {isUnlocked && a.percent != null && a.percent < 10 && <span className="tag gold" style={{ flexShrink: 0 }}><Gem size={10} />Rare</span>}
                     </div>
                     {a.desc && (
                       <div className="muted" style={{ fontSize: 12, marginTop: 2, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -156,6 +161,7 @@ export default function Achievements({ game, bind, onClose }) {
           <div className="inst-hint">
             <b className="btn-glyph up">↑</b><b className="btn-glyph down" style={{ marginLeft: 8 }}>↓</b> Navigate{' '}
             <b className="btn-glyph lb" style={{ marginLeft: 8 }}>LB</b><b className="btn-glyph rb">RB</b> Jump 10{' '}
+            <b className="btn-glyph y" style={{ marginLeft: 16 }}>Y</b>{rarestFirst ? 'Default order' : 'Sort by rarity'}{' '}
             <b className="btn-glyph b" style={{ marginLeft: 16 }}>B</b>Close
           </div>
         )}

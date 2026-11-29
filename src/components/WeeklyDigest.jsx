@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
+import { fmtMinutes } from '../format.js';
 
 function getWeekNumber(d) {
   const date = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
@@ -44,8 +45,6 @@ export default function WeeklyDigest() {
     return () => { mounted = false; };
   }, []);
 
-  const fmt = (m) => (m >= 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m}m`);
-
   if (!show || !data) return null;
 
   return (
@@ -66,15 +65,15 @@ export default function WeeklyDigest() {
             </p>
             <div className="grid" style={{ gridTemplateColumns: 'repeat(3,1fr)', gap: 12, margin: '16px 0' }}>
               <div className="glass stat">
-                <div className="n">{fmt(data.totalMinutes)}</div>
+                <div className="n">{fmtMinutes(data.totalMinutes)}</div>
                 <div className="l">Total time</div>
               </div>
               <div className="glass stat">
-                <div className="n">{fmt(data.topGame.minutes)}</div>
+                <div className="n">{fmtMinutes(data.topGame.minutes)}</div>
                 <div className="l">{data.topGame.name.slice(0, 20)}</div>
               </div>
               <div className="glass stat">
-                <div className="n">{fmt(data.longestSession.minutes)}</div>
+                <div className="n">{fmtMinutes(data.longestSession.minutes)}</div>
                 <div className="l">{data.longestSession.name.slice(0, 20)}</div>
               </div>
             </div>

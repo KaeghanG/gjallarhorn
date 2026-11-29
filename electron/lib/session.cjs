@@ -177,8 +177,17 @@ function saveReport(game, start, samples) {
     samples: samples.filter((_, i) => i % step === 0),
     summary: { avgTemp: avg('temp'), maxTemp: max('temp'), avgUtil: avg('util'), avgPower: avg('power'), maxVram: max('vram') },
   };
-  const all = [r, ...loadReports()].slice(0, 50);
-  fs.writeFileSync(repFile(), JSON.stringify(all));
+  // Cap per-game (so a game played only occasionally doesn't get pushed out by a game played daily) as well as overall.
+  const merged = [r, ...loadReports()];
+  const perGameCap = 50, totalCap = 1000, seen = new Map(), capped = [];
+  for (const rep of merged) {
+    const n = seen.get(rep.key) || 0;
+    if (n >= perGameCap) continue;
+    seen.set(rep.key, n + 1);
+    capped.push(rep);
+    if (capped.length >= totalCap) break;
+  }
+  fs.writeFileSync(repFile(), JSON.stringify(capped));
   return r.id;
 }
 
