@@ -3,8 +3,10 @@
 //  - Opt the game out of EcoQoS / power throttling (SetProcessInformation, ProcessPowerThrottling)
 //  - Soft-prefer the performance cores of a hybrid CPU (SetProcessDefaultCpuSets: a CPU *set* is a scheduler hint, not a hard affinity mask)
 //  - Per-exe "Disable fullscreen optimizations" compatibility flag (HKCU, per user, easy to undo)
-const { execFile } = require('child_process');
+const { execFile, execFileSync } = require('child_process');
+const fs = require('fs');
 const path = require('path');
+const { isLinux, which } = require('./platform.cjs');
 
 const CS = `Add-Type -TypeDefinition @"
 using System; using System.Collections.Generic; using System.Runtime.InteropServices;
@@ -51,10 +53,27 @@ const ps = (script, ms = 10000) => new Promise((resolve) => {
   execFile('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', CS + script], { windowsHide: true, timeout: ms }, (err, out) => resolve(err ? '' : String(out).trim()));
 });
 
+// ---- Linux: hybrid (P/E core) detection via sysfs, no WMI/PowerShell equivalent needed ----
+function cpuInfoLinux() {
+  let dirs = [];
+  try { dirs = fs.readdirSync('/sys/devices/system/cpu').filter((d) => /^cpu\d+$/.test(d)); } catch { return { performance: 0, efficiency: 0, hybrid: false, logical: 0 }; }
+  const freqs = dirs.map((d) => {
+    try { return { cpu: Number(d.slice(3)), max: Number(fs.readFileSync(`/sys/devices/system/cpu/${d}/cpufreq/cpuinfo_max_freq`, 'utf8')) }; }
+    catch { return { cpu: Number(d.slice(3)), max: 0 }; }
+  });
+  const distinct = [...new Set(freqs.map((f) => f.max))].filter(Boolean);
+  const hybrid = distinct.length > 1;
+  const topFreq = Math.max(...distinct, 0);
+  const performance = hybrid ? freqs.filter((f) => f.max === topFreq).map((f) => f.cpu) : freqs.map((f) => f.cpu);
+  const efficiency = hybrid ? freqs.filter((f) => f.max !== topFreq).map((f) => f.cpu) : [];
+  return { performance: performance.length, efficiency: efficiency.length, hybrid, logical: freqs.length, performanceCpus: performance, efficiencyCpus: efficiency };
+}
+
 let cpuCache = null;
 /** { hybrid, performance, efficiency, logical } for THIS machine. */
 async function cpuInfo() {
   if (cpuCache) return cpuCache;
+  if (isLinux) return (cpuCache = cpuInfoLinux());
   const o = await ps('[GjPerf]::Info()');
   const [b, r] = o.split(',').map(Number);
   cpuCache = { performance: b || 0, efficiency: r || 0, hybrid: (r || 0) > 0 && (b || 0) > 0, logical: (b || 0) + (r || 0) };
@@ -64,6 +83,21 @@ async function cpuInfo() {
 /** Apply the chosen tweaks to a running game process. Returns a list of human-readable actions. */
 async function tune(pid, { noThrottle, performanceCores }) {
   if (!noThrottle && !performanceCores) return [];
+  if (isLinux) {
+    const out = [];
+    // There's no EcoQoS/ProcessPowerThrottling equivalent on Linux; the closest lever a normal user can pull without
+    // root is a modest nice decrease (distros commonly allow a user down to -5 or so via systemd/logind's default
+    // CPUWeight headroom, but this is NOT guaranteed - a denial here is silently swallowed, same spirit as Windows
+    // "access denied" from anti-cheat, rather than prompting for a password mid-launch).
+    if (noThrottle && which('renice')) { try { execFileSync('renice', ['-n', '-5', '-p', String(pid)], { stdio: 'ignore' }); out.push('Raised scheduling priority (if permitted)'); } catch {} }
+    if (performanceCores && which('taskset')) {
+      const info = await cpuInfo();
+      if (info.hybrid && info.performanceCpus?.length) {
+        try { execFileSync('taskset', ['-pc', info.performanceCpus.join(','), String(pid)], { stdio: 'ignore' }); out.push('Prefers performance cores'); } catch {}
+      }
+    }
+    return out;
+  }
   const o = await ps(`[GjPerf]::Apply(${Number(pid)}, $${!!noThrottle}, $${!!performanceCores})`);
   const out = [];
   if (o === 'denied') return ['Process tuning skipped (Windows denied access, usually anti-cheat)'];
@@ -73,15 +107,18 @@ async function tune(pid, { noThrottle, performanceCores }) {
 }
 
 // ---- per-exe "Disable fullscreen optimizations" ----
+// A Windows/DWM-specific compatibility flag - there's no equivalent concept under a Wayland compositor (Hyprland
+// doesn't have a "fullscreen optimizations" mode to disable in the first place).
 const KEY = 'HKCU\\Software\\Microsoft\\Windows NT\\CurrentVersion\\AppCompatFlags\\Layers';
 const FLAG = 'DISABLEDXMAXIMIZEDWINDOWEDMODE';
 function regRun(args) { return new Promise((resolve) => execFile('reg.exe', args, { windowsHide: true }, (err, out) => resolve(err ? null : String(out)))); }
 async function fsoGet(exe) {
-  if (!exe) return false;
+  if (isLinux || !exe) return false;
   const o = await regRun(['query', KEY, '/v', path.resolve(exe)]);
   return !!o && o.includes(FLAG);
 }
 async function fsoSet(exe, on) {
+  if (isLinux) throw new Error('Not applicable on Linux (no fullscreen-optimizations concept under Wayland)');
   if (!exe) throw new Error('Game executable not found');
   const full = path.resolve(exe);
   const cur = (await regRun(['query', KEY, '/v', full])) || '';

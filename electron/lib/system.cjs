@@ -7,6 +7,7 @@ const library = require('./library.cjs');
 const installer = require('./installer.cjs');
 const net = require('./net.cjs');
 const { steamUsers } = require('./owned.cjs');
+const { isLinux, which } = require('./platform.cjs');
 
 const ps = (script, ms = 8000) => new Promise((resolve) => {
   execFile('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], { windowsHide: true, timeout: ms }, (err, out) => resolve(err ? '' : String(out)));
@@ -61,12 +62,30 @@ async function cached(key, ms, fn) {
   return v;
 }
 const battery = () => cached('bat', 15000, async () => {
+  if (isLinux) {
+    try {
+      const bat = fs.readdirSync('/sys/class/power_supply').find((d) => d.startsWith('BAT'));
+      if (!bat) return null;
+      const read = (f) => fs.readFileSync(`/sys/class/power_supply/${bat}/${f}`, 'utf8').trim();
+      return { percent: Number(read('capacity')), charging: read('status') === 'Charging' };
+    } catch { return null; }
+  }
   const o = (await ps('$b=Get-CimInstance Win32_Battery; if($b){"$($b.EstimatedChargeRemaining),$($b.BatteryStatus)"}')).trim();
   if (!o) return null;
   const [p, s] = o.split(',').map(Number);
   return { percent: p, charging: s === 2 || s === 6 || s === 7 || s === 8 };
 });
 const wifi = () => cached('wifi', 6000, () => new Promise((resolve) => {
+  if (isLinux) {
+    // nmcli's own `active` flag avoids having to guess which of possibly several listed networks is the connected one.
+    return execFile('nmcli', ['-t', '-f', 'active,ssid,signal', 'dev', 'wifi'], { timeout: 4000 }, (err, out) => {
+      if (err) return resolve(null);
+      const line = String(out).split(/\r?\n/).find((l) => l.startsWith('yes:'));
+      if (!line) return resolve(null);
+      const [, ssid, signal] = line.split(':');
+      resolve(ssid ? { name: ssid, signal: Number(signal) || 0 } : null);
+    });
+  }
   execFile('netsh', ['wlan', 'show', 'interfaces'], { windowsHide: true, timeout: 4000 }, (err, out) => {
     if (err) return resolve(null);
     const ssid = /^\s*SSID\s*:\s*(.+)$/m.exec(out), sig = /^\s*Signal\s*:\s*(\d+)%/m.exec(out);
@@ -92,13 +111,45 @@ public static class GjVol {
 }
 "@
 `;
+// PipeWire/WirePlumber's own CLI (the default audio stack on current Arch/Omarchy); falls back to pactl (works
+// against both PulseAudio and PipeWire's pulse-compat layer) if wpctl isn't on PATH for some reason.
+const sh = (cmd, args) => new Promise((r) => execFile(cmd, args, { timeout: 4000 }, (err, out) => r(err ? null : String(out))));
+async function volumeLinux() {
+  if (which('wpctl')) {
+    const o = await sh('wpctl', ['get-volume', '@DEFAULT_AUDIO_SINK@']);
+    const m = o && /Volume:\s*([\d.]+)/.exec(o);
+    if (!m) return null;
+    return { volume: Math.round(Number(m[1]) * 100), muted: /\[MUTED\]/.test(o) };
+  }
+  if (which('pactl')) {
+    const o = await sh('pactl', ['get-sink-volume', '@DEFAULT_SINK@']);
+    const v = o && /(\d+)%/.exec(o);
+    const mo = await sh('pactl', ['get-sink-mute', '@DEFAULT_SINK@']);
+    return v ? { volume: Number(v[1]), muted: /yes/i.test(mo || '') } : null;
+  }
+  return null;
+}
+async function setVolumeLinux(n) {
+  delete cache.vol;
+  const pct = Math.max(0, Math.min(100, Math.round(Number(n)) || 0));
+  if (which('wpctl')) await sh('wpctl', ['set-volume', '@DEFAULT_AUDIO_SINK@', `${pct}%`]);
+  else if (which('pactl')) await sh('pactl', ['set-sink-volume', '@DEFAULT_SINK@', `${pct}%`]);
+  return volume();
+}
+async function setMuteLinux(b) {
+  delete cache.vol;
+  if (which('wpctl')) await sh('wpctl', ['set-mute', '@DEFAULT_AUDIO_SINK@', b ? '1' : '0']);
+  else if (which('pactl')) await sh('pactl', ['set-sink-mute', '@DEFAULT_SINK@', b ? '1' : '0']);
+  return volume();
+}
 const volume = () => cached('vol', 4000, async () => {
+  if (isLinux) return volumeLinux();
   const o = (await ps(VOL_CS + '[GjVol]::Get()', 10000)).trim();
   const [v, m] = o.split(',').map(Number);
   return Number.isFinite(v) ? { volume: v, muted: m === 1 } : null;
 });
-async function setVolume(n) { delete cache.vol; await ps(VOL_CS + `[GjVol]::Set(${Math.round(Number(n)) || 0})`, 10000); return volume(); }
-async function setMute(b) { delete cache.vol; await ps(VOL_CS + `[GjVol]::Mute($${b ? 'true' : 'false'})`, 10000); return volume(); }
+async function setVolume(n) { if (isLinux) return setVolumeLinux(n); delete cache.vol; await ps(VOL_CS + `[GjVol]::Set(${Math.round(Number(n)) || 0})`, 10000); return volume(); }
+async function setMute(b) { if (isLinux) return setMuteLinux(b); delete cache.vol; await ps(VOL_CS + `[GjVol]::Mute($${b ? 'true' : 'false'})`, 10000); return volume(); }
 
 async function sysinfo() {
   const [bat, w, g, v] = await Promise.all([battery(), wifi(), gpu(), volume()]);
@@ -109,6 +160,12 @@ async function sysinfo() {
 // ---------- Power ----------
 function power(action) {
   const run = (cmd, args) => new Promise((res, rej) => execFile(cmd, args, { windowsHide: true }, (e) => (e ? rej(e) : res(true))));
+  if (isLinux) {
+    if (action === 'sleep') return run('systemctl', ['suspend']);
+    if (action === 'restart') return run('systemctl', ['reboot']);
+    if (action === 'shutdown') return run('systemctl', ['poweroff']);
+    return Promise.reject(new Error('Unknown power action'));
+  }
   if (action === 'sleep') return run('rundll32.exe', ['powrprof.dll,SetSuspendState', '0,1,0']);
   if (action === 'restart') return run('shutdown', ['/r', '/t', '5']);
   if (action === 'shutdown') return run('shutdown', ['/s', '/t', '5']);

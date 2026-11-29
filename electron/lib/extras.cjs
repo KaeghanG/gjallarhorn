@@ -6,6 +6,7 @@ const { execFile } = require('child_process');
 const { app } = require('electron');
 const net = require('./net.cjs');
 const { steamUsers } = require('./owned.cjs');
+const { isLinux } = require('./platform.cjs');
 
 const STEAM = 'https://api.steampowered.com';
 
@@ -97,9 +98,79 @@ const run = (cmd, args) => new Promise((r) => execFile(cmd, args, { windowsHide:
 const vendorOf = (n = '') => (/nvidia|geforce|rtx|gtx|quadro/i.test(n) ? 'nvidia' : /amd|radeon|\brx\b/i.test(n) ? 'amd' : /intel|arc|iris|uhd/i.test(n) ? 'intel' : 'other');
 const integrated = (n = '') => /intel\(r\) (uhd|iris|hd)|uhd graphics|iris xe|radeon\(tm\) graphics$|radeon graphics$|vega \d+ graphics|780m|680m|880m|890m/i.test(n);
 
+// ---------- Linux hardware profile: /proc + /sys + lspci instead of WMI/CIM, nvidia-smi is already identical on both ----------
+async function hardwareLinux() {
+  const cpus = os.cpus();
+  let cpuModel = cpus[0]?.model || '';
+  try { cpuModel = /model name\s*:\s*(.+)/.exec(fs.readFileSync('/proc/cpuinfo', 'utf8'))?.[1]?.trim() || cpuModel; } catch {}
+  // Physical core count = distinct (physical id, core id) pairs; falls back to logical count if /proc/cpuinfo is
+  // ever in an unexpected shape rather than reporting a wrong number.
+  let physCores = null;
+  try {
+    const text = fs.readFileSync('/proc/cpuinfo', 'utf8');
+    const pairs = new Set();
+    let phys = '0';
+    for (const block of text.split('\n\n')) {
+      const p = /physical id\s*:\s*(\d+)/.exec(block)?.[1]; if (p != null) phys = p;
+      const c = /^core id\s*:\s*(\d+)/m.exec(block)?.[1];
+      if (c != null) pairs.add(`${phys}:${c}`);
+    }
+    if (pairs.size) physCores = pairs.size;
+  } catch {}
+
+  const smi = (await run('nvidia-smi', ['--query-gpu=name,memory.total,driver_version', '--format=csv,noheader,nounits'])).trim();
+  const smiRows = smi ? smi.split(/\r?\n/).map((l) => l.split(',').map((s) => s.trim())) : [];
+  // lspci -mm: quoted, space-separated fields per device - "<slot>" "<class>" "<vendor>" "<device>" ["<rev>"]...
+  let pciOut = '';
+  try { pciOut = await run('lspci', ['-mm']); } catch {}
+  const vgaLines = pciOut.split(/\r?\n/).filter((l) => /"(VGA compatible controller|3D controller|Display controller)"/i.test(l));
+  const field = (s) => [...s.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]);
+  const gpus = vgaLines.map((line) => {
+    const f = field(line);
+    const name = `${f[2] || ''} ${f[3] || ''}`.trim(); // vendor + device, matches the "Vendor Device" shape Windows' CIM Name already has
+    const nv = smiRows.find((r) => r[0] && name.toLowerCase().includes(r[0].toLowerCase().replace('nvidia ', '')));
+    let vramMB = nv ? Number(nv[1]) : null;
+    if (!vramMB) { // amdgpu exposes this in sysfs; nothing equivalent for Intel iGPUs (they share system RAM)
+      try {
+        const slot = f[0];
+        const card = fs.readdirSync('/sys/class/drm').find((d) => /^card\d+$/.test(d) && fs.existsSync(`/sys/class/drm/${d}/device/uevent`) && fs.readFileSync(`/sys/class/drm/${d}/device/uevent`, 'utf8').includes(slot.split(':').slice(-2).join(':')));
+        if (card) vramMB = Math.round(Number(fs.readFileSync(`/sys/class/drm/${card}/device/mem_info_vram_total`, 'utf8')) / 2 ** 20);
+      } catch {}
+    }
+    return { name, vendor: vendorOf(name), integrated: integrated(name), vramMB: vramMB || null, driver: nv ? nv[2] : null };
+  }).filter((g) => g.name);
+  const dedicated = gpus.filter((g) => !g.integrated);
+  const main = dedicated.sort((a, b) => (b.vramMB || 0) - (a.vramMB || 0))[0] || gpus[0] || { name: null, vendor: 'other', vramMB: null };
+
+  const { screen } = require('electron');
+  const STD_W = [1280, 1366, 1440, 1600, 1680, 1920, 2048, 2560, 2880, 3000, 3200, 3440, 3840, 5120];
+  const STD_H = [720, 768, 800, 900, 1050, 1080, 1200, 1440, 1600, 1800, 2000, 2160, 2400, 2880];
+  const snap = (v, list) => list.find((s) => Math.abs(s - v) <= 3) ?? Math.round(v);
+  const displays = screen.getAllDisplays().map((d) => ({
+    id: d.id, primary: d.id === screen.getPrimaryDisplay().id,
+    width: snap(d.size.width * d.scaleFactor, STD_W), height: snap(d.size.height * d.scaleFactor, STD_H),
+    refresh: Math.round(d.displayFrequency || 60), scale: d.scaleFactor, internal: !!d.internal,
+  }));
+  const primary = displays.find((d) => d.primary) || displays[0] || { width: 1920, height: 1080, refresh: 60 };
+  let laptop = false;
+  try { laptop = fs.readdirSync('/sys/class/power_supply').some((d) => d.startsWith('BAT')); } catch {}
+  hwCache = {
+    gpu: { name: main.name, vendor: main.vendor, vramMB: main.vramMB, driver: main.driver || null, rtx: /rtx/i.test(main.name || '') },
+    gpus,
+    hybrid: gpus.some((g) => g.integrated) && dedicated.length > 0,
+    cpu: { name: cpuModel.trim(), cores: physCores, threads: cpus.length },
+    ramGB: Math.round(os.totalmem() / 2 ** 30),
+    laptop,
+    displays,
+    primary,
+  };
+  return hwCache;
+}
+
 let hwCache = null;
 async function hardware({ fresh = false } = {}) {
   if (hwCache && !fresh) return hwCache;
+  if (isLinux) return hardwareLinux();
   const cpus = os.cpus();
   const ps = await run('powershell', ['-NoProfile', '-NonInteractive', '-Command',
     '$g=Get-CimInstance Win32_VideoController|Select-Object Name,AdapterRAM,DriverVersion;' +
@@ -168,7 +239,24 @@ async function deckStatus(appid) {
 // One line on purpose: PowerShell here-strings break when passed through -Command.
 const PS_XINPUT = "Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class GjX { [StructLayout(LayoutKind.Sequential)] public struct BAT { public byte Type; public byte Level; } [DllImport(\"xinput1_4.dll\")] public static extern int XInputGetBatteryInformation(int user, byte devType, ref BAT info); }'; " +
   "$out = @(); for ($i = 0; $i -lt 4; $i++) { $b = New-Object GjX+BAT; $r = [GjX]::XInputGetBatteryInformation($i, 0, [ref]$b); $out += \"$i,$r,$($b.Type),$($b.Level)\" }; $out -join ';'";
+// Many Bluetooth/USB gamepad kernel drivers (xpadneo, hid-sony, hid-nintendo, ...) expose battery level the same way a
+// phone's would: as a standard power_supply sysfs entry. There's no XInput-style "slot" concept on Linux, so this
+// numbers them in whatever order they're found rather than mapping to player 1-4.
+function controllersLinux() {
+  let dirs = [];
+  try { dirs = fs.readdirSync('/sys/class/power_supply'); } catch { return Promise.resolve([]); }
+  const pads = dirs.filter((d) => /(controller|gamepad|joystick|joy-con|wiimote|xbox|dualsense|dualshock)/i.test(d));
+  return Promise.resolve(pads.map((d, slot) => {
+    try {
+      const read = (f) => fs.readFileSync(`/sys/class/power_supply/${d}/${f}`, 'utf8').trim();
+      const capacity = Number(read('capacity'));
+      const level = capacity >= 80 ? 'full' : capacity >= 40 ? 'medium' : capacity >= 15 ? 'low' : 'empty';
+      return { slot, connected: true, type: 'wireless', level: Number.isFinite(capacity) ? level : null };
+    } catch { return { slot, connected: true, type: 'wireless', level: null }; }
+  }));
+}
 function controllers() {
+  if (isLinux) return controllersLinux();
   return new Promise((resolve) => {
     execFile('powershell', ['-NoProfile', '-NonInteractive', '-Command', PS_XINPUT], { windowsHide: true }, (err, out) => {
       if (err) return resolve([]);

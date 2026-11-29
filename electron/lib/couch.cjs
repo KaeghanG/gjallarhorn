@@ -6,6 +6,7 @@ const { execFile } = require('child_process');
 const { app, screen, desktopCapturer, nativeImage } = require('electron');
 const net = require('./net.cjs');
 const library = require('./library.cjs');
+const { isLinux, which } = require('./platform.cjs');
 
 const run = (cmd, args) => new Promise((r) => execFile(cmd, args, { windowsHide: true, timeout: 15000 }, (e, out) => r(e ? '' : String(out))));
 const ps = (script) => run('powershell', ['-NoProfile', '-NonInteractive', '-Command', script]).then((s) => s.trim());
@@ -13,33 +14,86 @@ const ps = (script) => run('powershell', ['-NoProfile', '-NonInteractive', '-Com
 // ---------- Quick settings ----------
 // Volume: media keys (the same thing a keyboard's volume buttons send). 5 presses = ±10%.
 function volume(action) {
+  if (isLinux) {
+    if (action === 'up') return which('wpctl') ? run('wpctl', ['set-volume', '@DEFAULT_AUDIO_SINK@', '10%+']) : run('pactl', ['set-sink-volume', '@DEFAULT_SINK@', '+10%']);
+    if (action === 'down') return which('wpctl') ? run('wpctl', ['set-volume', '@DEFAULT_AUDIO_SINK@', '10%-']) : run('pactl', ['set-sink-volume', '@DEFAULT_SINK@', '-10%']);
+    if (action === 'mute') return which('wpctl') ? run('wpctl', ['set-mute', '@DEFAULT_AUDIO_SINK@', 'toggle']) : run('pactl', ['set-sink-mute', '@DEFAULT_SINK@', 'toggle']);
+    return Promise.resolve('');
+  }
   const key = { up: 175, down: 174, mute: 173 }[action];
   if (!key) return Promise.resolve('');
   const reps = action === 'mute' ? 1 : 5;
   return ps(`$w = New-Object -ComObject WScript.Shell; 1..${reps} | ForEach-Object { $w.SendKeys([char]${key}) }`);
 }
-// Brightness: the built-in laptop panel via WMI (external monitors can't be set this way).
+// Brightness: the built-in laptop panel. On Linux, direct sysfs (external monitors need DDC/CI, out of scope here too,
+// same as the Windows WMI path) - Arch's default udev rules grant the `video` group write access, so this works
+// without root as long as the logged-in user is in that group (usual default for a normal desktop install).
+function backlightDev() {
+  try { return fs.readdirSync('/sys/class/backlight')[0] || null; } catch { return null; }
+}
+async function brightnessGetLinux() {
+  const dev = backlightDev();
+  if (!dev) return null;
+  try {
+    const cur = Number(fs.readFileSync(`/sys/class/backlight/${dev}/brightness`, 'utf8'));
+    const max = Number(fs.readFileSync(`/sys/class/backlight/${dev}/max_brightness`, 'utf8'));
+    return max ? Math.round((cur / max) * 100) : null;
+  } catch { return null; }
+}
+async function brightnessSetLinux(v) {
+  const dev = backlightDev();
+  if (!dev) return null;
+  try {
+    const max = Number(fs.readFileSync(`/sys/class/backlight/${dev}/max_brightness`, 'utf8'));
+    const pct = Math.max(5, Math.min(100, Math.round(v)));
+    fs.writeFileSync(`/sys/class/backlight/${dev}/brightness`, String(Math.round((pct / 100) * max)));
+  } catch {} // permission denied (not in the `video` group) - fail quietly, same spirit as the Windows WMI path's own best-effort
+  return brightnessGetLinux();
+}
 async function brightnessGet() {
+  if (isLinux) return brightnessGetLinux();
   const n = parseInt(await ps('(Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightness -ErrorAction SilentlyContinue | Select-Object -First 1).CurrentBrightness'), 10);
   return Number.isFinite(n) ? n : null;
 }
 async function brightnessSet(v) {
+  if (isLinux) return brightnessSetLinux(v);
   const b = Math.max(5, Math.min(100, Math.round(v)));
   await ps(`$m = Get-CimInstance -Namespace root/WMI -ClassName WmiMonitorBrightnessMethods -ErrorAction SilentlyContinue | Select-Object -First 1; if ($m) { Invoke-CimMethod -InputObject $m -MethodName WmiSetBrightness -Arguments @{Timeout=1; Brightness=${b}} | Out-Null }`);
   return brightnessGet();
 }
-// Do Not Disturb: hides notification banners for this user (reversible; nothing is deleted).
+// Do Not Disturb: hides notification banners for this user (reversible; nothing is deleted). Linux has no single
+// standard here - it's whichever notification daemon is running. Tries mako then dunst (the two common lightweight
+// Wayland ones, either of which Omarchy may ship), and no-ops (reports DND off, changes nothing) if neither is found.
+async function dndGetLinux() {
+  if (which('makoctl')) return (await run('makoctl', ['mode'])).includes('do-not-disturb');
+  if (which('dunstctl')) return (await run('dunstctl', ['is-paused'])).trim() === 'true';
+  return false;
+}
+async function dndSetLinux(on) {
+  if (which('makoctl')) await run('makoctl', ['set-mode', on ? 'do-not-disturb' : 'default']);
+  else if (which('dunstctl')) await run('dunstctl', ['set-paused', on ? 'true' : 'false']);
+  return dndGetLinux();
+}
 const TOAST_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\PushNotifications';
 async function dndGet() {
+  if (isLinux) return dndGetLinux();
   const out = await run('reg', ['query', TOAST_KEY, '/v', 'ToastEnabled']);
   const m = out.match(/ToastEnabled\s+REG_DWORD\s+0x([0-9a-f]+)/i);
   return m ? parseInt(m[1], 16) === 0 : false; // no value = banners on
 }
 async function dndSet(on) {
+  if (isLinux) return dndSetLinux(on);
   await run('reg', ['add', TOAST_KEY, '/v', 'ToastEnabled', '/t', 'REG_DWORD', '/d', on ? '0' : '1', '/f']);
   return dndGet();
 }
 async function wifi() {
+  if (isLinux) {
+    const out = await run('nmcli', ['-t', '-f', 'active,ssid,signal', 'dev', 'wifi']);
+    const line = out.split(/\r?\n/).find((l) => l.startsWith('yes:'));
+    if (!line) return null;
+    const [, ssid, signal] = line.split(':');
+    return ssid ? { ssid, signal: Number(signal) || null } : null;
+  }
   const out = await run('netsh', ['wlan', 'show', 'interfaces']);
   const ssid = out.match(/^\s*SSID\s*:\s*(.+)$/m)?.[1]?.trim();
   const sig = out.match(/Signal\s*:\s*(\d+)%/)?.[1];
