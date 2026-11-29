@@ -13,17 +13,20 @@ const { isLinux, which, home } = require('./platform.cjs');
 // Linux: "download the Windows GitHub release zip" doesn't translate - Arch users expect pacman/AUR, and Gjallarhorn
 // should never silently invoke sudo. Detection instead checks for an already-installed PATH binary or Flatpak, and
 // "install" hands back the right pacman/AUR command (copied to the clipboard) rather than running one itself.
-// Package names are best-effort (AUR packages get renamed/abandoned) and unverified without a real Arch box.
+// AUR package names confirmed against the real AUR RPC API (aur.archlinux.org) and official-repo names confirmed
+// against a real pacman sync on Arch itself - not guessed. They can still be renamed/abandoned over time, same as
+// any AUR package. Two were wrong on the first pass and corrected after checking: Eden's real package is `eden`
+// (not `eden-emu-bin`), and PCSX2 has no `-bin` variant on AUR, only `pcsx2-git` (it's not in the official repos).
 const LINUX_PKGS = {
-  eden: { aur: 'eden-emu-bin', bin: 'eden' },
+  eden: { aur: 'eden', bin: 'eden' },
   rpcs3: { aur: 'rpcs3-git', bin: 'rpcs3' },
   shadps4: { aur: 'shadps4-git', bin: 'shadps4' },
-  pcsx2: { aur: 'pcsx2-bin', bin: 'pcsx2-qt', flatpak: 'net.pcsx2.PCSX2' },
+  pcsx2: { aur: 'pcsx2-git', bin: 'pcsx2-qt', flatpak: 'net.pcsx2.PCSX2' },
   duckstation: { aur: 'duckstation-git', bin: 'duckstation-qt', flatpak: 'org.duckstation.DuckStation' },
-  ppsspp: { pkg: 'ppsspp', bin: 'PPSSPPQt' }, // in Arch's official [extra] repo, not AUR
-  cemu: { aur: 'cemu-bin', bin: 'Cemu', flatpak: 'info.cemu.Cemu' },
+  ppsspp: { pkg: 'ppsspp', bin: 'PPSSPPSDL' }, // in Arch's official [extra] repo; confirmed via `pacman -Fl ppsspp` - it ships PPSSPPSDL, not the Qt build the Windows naming convention suggested
+  cemu: { aur: 'cemu-bin', bin: 'cemu', flatpak: 'info.cemu.Cemu' }, // confirmed via the AUR PKGBUILD's install line - lowercase, not `Cemu` like the Windows exe
   xemu: { aur: 'xemu-bin', bin: 'xemu', flatpak: 'app.xemu.xemu' },
-  vita3k: { aur: 'vita3k-git', bin: 'Vita3K' },
+  vita3k: { aur: 'vita3k-git', bin: 'vita3k' }, // confirmed via the AUR PKGBUILD's install line - lowercase, not `Vita3K`
   melonds: { aur: 'melonds-git', bin: 'melonDS', flatpak: 'net.kuribo64.melonDS' },
   azahar: { aur: 'azahar-git', bin: 'azahar', flatpak: 'org.azahar_emu.Azahar' },
   flycast: { aur: 'flycast-git', bin: 'flycast', flatpak: 'org.flycast.Flycast' },
