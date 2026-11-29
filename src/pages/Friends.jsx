@@ -113,10 +113,12 @@ export default function Friends() {
               {msgs.map((m, i) => (
                 <div key={i} className={`fp-msg ${m.mine || m.me || m.from === 'me' ? 'me' : 'them'}`} style={m.invite ? { display: 'flex', flexDirection: 'column', gap: 8 } : undefined}>
                   <span>{m.text || m.message}</span>
-                  {m.invite && (
-                    <button className="btn sm gold" onClick={() => {
-                      window.gjallar.chat.join(cur.id).catch((e) => setErr(e.message));
-                      window.gjallar.chat.dismissInvite(cur.id).catch(() => {});
+                  {m.invite && m.from === 'them' && (
+                    <button className="btn sm gold" onClick={async () => {
+                      setErr('');
+                      // Dismiss only after a successful join, so a stale/offline friend (join throws) leaves the invite for a retry.
+                      try { await window.gjallar.chat.join(cur.id); await window.gjallar.chat.dismissInvite(cur.id); }
+                      catch (e) { setErr(e.message); }
                     }}>
                       <Play size={12} fill="currentColor" />Accept &amp; join
                     </button>
