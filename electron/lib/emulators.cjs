@@ -6,8 +6,50 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');
-const { app } = require('electron');
+const { app, clipboard } = require('electron');
 const net = require('./net.cjs');
+const { isLinux, which, home } = require('./platform.cjs');
+
+// Linux: "download the Windows GitHub release zip" doesn't translate - Arch users expect pacman/AUR, and Gjallarhorn
+// should never silently invoke sudo. Detection instead checks for an already-installed PATH binary or Flatpak, and
+// "install" hands back the right pacman/AUR command (copied to the clipboard) rather than running one itself.
+// Package names are best-effort (AUR packages get renamed/abandoned) and unverified without a real Arch box.
+const LINUX_PKGS = {
+  eden: { aur: 'eden-emu-bin', bin: 'eden' },
+  rpcs3: { aur: 'rpcs3-git', bin: 'rpcs3' },
+  shadps4: { aur: 'shadps4-git', bin: 'shadps4' },
+  pcsx2: { aur: 'pcsx2-bin', bin: 'pcsx2-qt', flatpak: 'net.pcsx2.PCSX2' },
+  duckstation: { aur: 'duckstation-git', bin: 'duckstation-qt', flatpak: 'org.duckstation.DuckStation' },
+  ppsspp: { pkg: 'ppsspp', bin: 'PPSSPPQt' }, // in Arch's official [extra] repo, not AUR
+  cemu: { aur: 'cemu-bin', bin: 'Cemu', flatpak: 'info.cemu.Cemu' },
+  xemu: { aur: 'xemu-bin', bin: 'xemu', flatpak: 'app.xemu.xemu' },
+  vita3k: { aur: 'vita3k-git', bin: 'Vita3K' },
+  melonds: { aur: 'melonds-git', bin: 'melonDS', flatpak: 'net.kuribo64.melonDS' },
+  azahar: { aur: 'azahar-git', bin: 'azahar', flatpak: 'org.azahar_emu.Azahar' },
+  flycast: { aur: 'flycast-git', bin: 'flycast', flatpak: 'org.flycast.Flycast' },
+  retroarch: { pkg: 'retroarch', bin: 'retroarch' }, // in [extra]
+  dolphin: { pkg: 'dolphin-emu', bin: 'dolphin-emu' }, // in [extra]; Windows build has no auto-installer either, Arch's is simpler
+  // xenia-canary: no Linux build exists at all (not a Gjallarhorn limitation - the project itself is Windows-only).
+};
+function flatpakInstalled(appId) {
+  try { return fs.existsSync(path.join(home(), '.local', 'share', 'flatpak', 'app', appId)) || fs.existsSync(path.join('/var/lib/flatpak/app', appId)); } catch { return false; }
+}
+function installedLinux(id) {
+  const spec = LINUX_PKGS[id];
+  if (!spec) return null;
+  const bin = spec.bin && which(spec.bin);
+  if (bin) return { id, version: null, exe: bin, installedAt: null, via: 'system' };
+  if (spec.flatpak && flatpakInstalled(spec.flatpak)) return { id, version: null, exe: `flatpak run ${spec.flatpak}`, installedAt: null, via: 'flatpak' };
+  return null;
+}
+// Returns the command to hand the user rather than running it - copied to the clipboard, never executed with sudo here.
+function installLinux(id) {
+  const spec = LINUX_PKGS[id];
+  if (!spec) throw new Error('This emulator has no known Arch package');
+  const cmd = spec.pkg ? `sudo pacman -S ${spec.pkg}` : `yay -S ${spec.aur}`; // AUR needs a helper; [extra]/[community] packages don't
+  clipboard.writeText(cmd);
+  throw new Error(`Copied to clipboard: ${cmd} - run it in a terminal (Gjallarhorn won't run sudo for you)`);
+}
 
 // Install specs live in the main process so the renderer can't make us download arbitrary URLs.
 const SPECS = {
@@ -48,6 +90,7 @@ function findExe(dir, re, depth = 0) {
 }
 
 function installed(id) {
+  if (isLinux) return installedLinux(id);
   try {
     const meta = JSON.parse(fs.readFileSync(path.join(managedRoot(), id, 'gjallarhorn.json'), 'utf8'));
     if (meta.exe && fs.existsSync(meta.exe)) return meta;
@@ -94,6 +137,7 @@ function extract(archive, dest) {
 const busy = new Set();
 
 async function install(id, onProgress = () => {}) {
+  if (isLinux) return installLinux(id); // throws - see installLinux's comment
   if (busy.has(id)) throw new Error('Already installing');
   busy.add(id);
   try {
@@ -122,14 +166,22 @@ async function install(id, onProgress = () => {}) {
 }
 
 function uninstall(id) {
+  if (isLinux) {
+    const spec = LINUX_PKGS[id];
+    if (!spec?.pkg && !spec?.aur) throw new Error('This emulator has no known Arch package');
+    clipboard.writeText(`sudo pacman -R ${spec.pkg || spec.aur}`);
+    throw new Error(`Copied to clipboard: sudo pacman -R ${spec.pkg || spec.aur} - run it in a terminal`);
+  }
   const dir = path.join(managedRoot(), id);
   if (!dir.startsWith(managedRoot()) || !fs.existsSync(dir)) return true;
   fs.rmSync(dir, { recursive: true, force: true });
   return true;
 }
 
-// Updates for emulators Gjallarhorn installed itself.
+// Updates for emulators Gjallarhorn installed itself. On Linux these are pacman/AUR-managed (or Flatpak's own update
+// flow), so the system package manager already owns update notifications - nothing to check here.
 async function checkUpdates() {
+  if (isLinux) return [];
   const out = [];
   for (const id of Object.keys(SPECS)) {
     const cur = installed(id);
@@ -142,4 +194,4 @@ async function checkUpdates() {
   return out;
 }
 
-module.exports = { checkUpdates, install, uninstall, installed, resolveLatest, managedRoot, hasInstaller: (id) => !!SPECS[id] };
+module.exports = { checkUpdates, install, uninstall, installed, resolveLatest, managedRoot, hasInstaller: (id) => (isLinux ? !!LINUX_PKGS[id] : !!SPECS[id]) };

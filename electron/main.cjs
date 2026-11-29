@@ -596,8 +596,17 @@ handle('overlay:action', async (action) => {
   if (action === 'forcequit') { hideOverlay(); return session.closeCurrent(true); }
   if (action === 'couch') { bringCouch(); for (const ms of [500, 1100, 1800]) setTimeout(() => win?.webContents.send('couch-home'), ms); return true; }
   if (String(action).startsWith('page:')) { bringCouch(); const pg = String(action).slice(5); for (const ms of [600, 1300]) setTimeout(() => win?.webContents.send('couch-page', pg), ms); return true; }
-  if (action === 'sleep') { hideOverlay(); require('child_process').execFile('rundll32.exe', ['powrprof.dll,SetSuspendState', '0,1,0'], { windowsHide: true }, () => {}); return true; }
+  if (action === 'sleep') {
+    hideOverlay();
+    if (isLinux) require('child_process').execFile('systemctl', ['suspend'], () => {});
+    else require('child_process').execFile('rundll32.exe', ['powrprof.dll,SetSuspendState', '0,1,0'], { windowsHide: true }, () => {});
+    return true;
+  }
   if (action === 'clip') {
+    // Xbox Game Bar is Windows-only; there's no equivalent shortcut-triggered clip recording to hook into on Linux
+    // (the closest analogues - a GPU driver's own replay buffer, or OBS's - aren't something Gjallarhorn can drive the
+    // same way). Not a port target, just disabled here.
+    if (isLinux) throw new Error('Clip recording needs Xbox Game Bar, which is Windows-only');
     // Give the game focus back first, then press Win+Alt+R (Game Bar records the foreground game).
     resumeGame();
     await new Promise((r) => setTimeout(r, 1000));
@@ -761,6 +770,10 @@ ipcMain.on('win:close', () => win?.close());
 // so nothing silently lands on the integrated GPU. (HKCU, no admin needed; harmless on PCs with a single GPU.)
 try { app.commandLine.appendSwitch('force_high_performance_gpu'); app.commandLine.appendSwitch('enable-gpu-rasterization'); app.commandLine.appendSwitch('enable-zero-copy'); app.commandLine.appendSwitch('ignore-gpu-blocklist'); } catch {}
 const gpuDone = new Set();
+// Windows-only: a persistent per-exe registry preference. Linux has no equivalent - hybrid-GPU ("Optimus") offload
+// there is per-PROCESS env vars at launch time (DRI_PRIME=1, or __NV_PRIME_RENDER_OFFLOAD=1 for NVIDIA PRIME), not a
+// standing preference, so it would need threading through each spawn() call site (session.cjs, roms.cjs) rather than
+// a drop-in here. Flagged as follow-up, not attempted in this pass.
 function preferDiscreteGpu(exe) {
   try {
     if (!exe || process.platform !== 'win32' || !/\.exe$/i.test(exe)) return;

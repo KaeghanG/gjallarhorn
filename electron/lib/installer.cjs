@@ -7,6 +7,7 @@ const { spawn } = require('child_process');
 const { shell } = require('electron');
 const net = require('./net.cjs');
 const library = require('./library.cjs');
+const { isLinux, which } = require('./platform.cjs');
 
 function libraries() {
   const root = library.steamRoot();
@@ -20,7 +21,10 @@ function libraries() {
   return libs.filter((p) => fs.existsSync(path.join(p, 'steamapps')) || fs.existsSync(p)).map((p) => {
     let free = null, total = null;
     try { const s = fs.statfsSync(p); free = Number(s.bavail) * Number(s.bsize); total = Number(s.blocks) * Number(s.bsize); } catch {}
-    return { path: p, label: `${path.parse(p).root.replace(/\\$/, '')} drive`, freeBytes: free, totalBytes: total, isSteamRoot: path.resolve(p) === path.resolve(root) };
+    // path.parse(p).root is "/" for every Linux path regardless of which filesystem it's actually on, unlike a
+    // Windows drive letter - label by the library folder itself there instead of a meaningless "/ drive" everywhere.
+    const label = isLinux ? (path.resolve(p) === path.resolve(root) ? 'Steam library' : path.basename(p)) : `${path.parse(p).root.replace(/\\$/, '')} drive`;
+    return { path: p, label, freeBytes: free, totalBytes: total, isSteamRoot: path.resolve(p) === path.resolve(root) };
   });
 }
 
@@ -60,6 +64,12 @@ function readManifest(id) {
 }
 
 function ensureSteam() {
+  if (isLinux) {
+    const bin = which('steam');
+    if (bin) { const c = spawn(bin, ['-silent'], { detached: true, stdio: 'ignore' }); c.on('error', () => {}); c.unref(); return true; }
+    if (which('flatpak')) { const c = spawn('flatpak', ['run', 'com.valvesoftware.Steam', '-silent'], { detached: true, stdio: 'ignore' }); c.on('error', () => {}); c.unref(); return true; }
+    return false;
+  }
   const steamExe = path.join(library.steamRoot() || 'C:\\Program Files (x86)\\Steam', 'steam.exe');
   if (!fs.existsSync(steamExe)) return false;
   const c = spawn(steamExe, ['-silent'], { detached: true, stdio: 'ignore' });
