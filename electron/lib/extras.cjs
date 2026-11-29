@@ -39,6 +39,27 @@ async function achievements(game, { steamKey, steamId }) {
   };
 }
 
+// ---------- Rarest unclaimed achievements, across the whole library ----------
+// Scanning every owned Steam game's achievement schema is slow and easy to rate-limit, so this is called on demand
+// (not on every library load) and the result is cached to disk by the IPC handler in main.cjs.
+async function rarestUnclaimed(games, creds, { limit = 20, onProgress } = {}) {
+  const steamGames = games.filter((g) => g.source === 'steam' && g.appid);
+  const locked = [];
+  let scanned = 0;
+  for (const game of steamGames) {
+    try {
+      const r = await achievements(game, creds);
+      for (const a of r.steam?.items || []) {
+        if (!a.achieved && a.globalPct != null) locked.push({ ...a, gameKey: game.key, gameName: game.name });
+      }
+    } catch {}
+    scanned++;
+    onProgress?.(scanned, steamGames.length);
+  }
+  locked.sort((a, b) => a.globalPct - b.globalPct);
+  return { items: locked.slice(0, limit), gamesScanned: scanned, gamesTotal: steamGames.length };
+}
+
 // ---------- RetroAchievements ----------
 // TODO(verify): response field names are from RA's public API docs as remembered; parsed defensively.
 async function raSummary({ raUser, raKey }) {
@@ -147,4 +168,4 @@ function controllers() {
   });
 }
 
-module.exports = { achievements, raSummary, hardware, tuning, deckStatus, controllers };
+module.exports = { achievements, rarestUnclaimed, raSummary, hardware, tuning, deckStatus, controllers };

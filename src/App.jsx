@@ -10,6 +10,8 @@ import ThemeBackground from './components/ThemeBackground.jsx';
 import Splash from './components/couch/Splashes.jsx';
 import CouchSplash from './components/couch/CouchSplash.jsx';
 import ChatInvites from './components/ChatInvites.jsx';
+import ShortcutSheet from './components/ShortcutSheet.jsx';
+import WeeklyDigest from './components/WeeklyDigest.jsx';
 import { DesktopLaunch } from './components/LaunchScreen.jsx';
 import usePadCombo from './usePadCombo.js';
 
@@ -18,6 +20,7 @@ const Emulators = lazy(() => import('./pages/Emulators.jsx'));
 const Wishlist = lazy(() => import('./pages/Wishlist.jsx'));
 const SettingsPage = lazy(() => import('./pages/Settings.jsx'));
 const FriendsPage = lazy(() => import('./pages/Friends.jsx'));
+const AchievementsPage = lazy(() => import('./pages/Achievements.jsx'));
 const WorkshopPage = lazy(() => import('./pages/Workshop.jsx'));
 const ReportsPage = lazy(() => import('./pages/Reports.jsx'));
 const DownloadsPage = lazy(() => import('./pages/Downloads.jsx'));
@@ -108,6 +111,40 @@ function Inner() {
       .catch(() => {});
   }, [settings, saveSettings, toast]);
 
+  // DLC price-drop watcher: once a day, sample a few owned Steam games and flag any DLC that's currently on sale and not already owned.
+  const dlcChecked = useRef(false);
+  useEffect(() => {
+    if (!settings || !library.games.length || dlcChecked.current) return;
+    if (Date.now() - (settings.dlcCheckedAt || 0) < 20 * 60 * 60 * 1000) return;
+    dlcChecked.current = true;
+    const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+    (async () => {
+      const cc = (settings.region || settings.detectedRegion || 'US').toLowerCase();
+      const steamGames = library.games.filter((g) => g.source === 'steam' && g.appid).sort((a, b) => (b.lastPlayed || 0) - (a.lastPlayed || 0)).slice(0, 8);
+      const dlcAppids = new Set();
+      for (const g of steamGames) {
+        try {
+          const r = await window.gjallar.fetchJson(`https://store.steampowered.com/api/appdetails?appids=${g.appid}&filters=basic`, { fresh: true });
+          (r?.[g.appid]?.data?.dlc || []).forEach((id) => dlcAppids.add(id));
+        } catch {}
+        await wait(250);
+      }
+      const owned = new Set(library.games.map((g) => g.appid).filter(Boolean));
+      const checkIds = [...dlcAppids].filter((id) => !owned.has(String(id))).slice(0, 20);
+      const found = [];
+      for (const id of checkIds) {
+        try {
+          const r = await window.gjallar.fetchJson(`https://store.steampowered.com/api/appdetails?appids=${id}&filters=price_overview,basic&cc=${cc}`, { fresh: true });
+          const d = r?.[id]?.data;
+          if (d?.price_overview?.discount_percent > 0) found.push({ appid: id, name: d.name, discount: d.price_overview.discount_percent, price: d.price_overview.final_formatted, url: `https://store.steampowered.com/app/${id}` });
+        } catch {}
+        await wait(250);
+      }
+      saveSettings({ dlcDeals: found.slice(0, 10), dlcCheckedAt: Date.now() });
+      if (found.length) toast({ kind: 'ok', title: 'DLC on sale', body: found.slice(0, 3).map((d) => d.name).join(' · '), ms: 8000 });
+    })();
+  }, [settings, library.games, saveSettings, toast]);
+
   const openGame = useCallback((g) => setDetail(g), []);
 
   // Couch mode: sidebar button or hold Start+Select on a controller.
@@ -121,8 +158,14 @@ function Inner() {
   const [roulette, setRoulette] = useState(false);
   // Command palette: Ctrl+K from anywhere in the app.
   const [palette, setPalette] = useState(false);
+  const [shortcuts, setShortcuts] = useState(false);
   useEffect(() => {
-    const k = (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPalette((p) => !p); } };
+    const typing = (e) => ['INPUT', 'TEXTAREA'].includes(e.target.tagName) || e.target.isContentEditable;
+    const k = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setPalette((p) => !p); return; }
+      if (e.key === '?' && !typing(e)) { e.preventDefault(); setShortcuts((s) => !s); return; }
+      if (e.key === 'Escape') setShortcuts(false);
+    };
     addEventListener('keydown', k);
     return () => removeEventListener('keydown', k);
   }, []);
@@ -164,6 +207,7 @@ function Inner() {
     retro: <Retro {...ctx} />,
     controllers: <Controllers {...ctx} />,
     friends: <FriendsPage />,
+    achievements: <AchievementsPage />,
     workshop: <WorkshopPage library={library} />,
     reports: <ReportsPage />,
     downloads: <DownloadsPage />,
@@ -193,6 +237,8 @@ function Inner() {
       <AnimatePresence>{roulette && <Roulette key="roulette" library={library} onClose={() => setRoulette(false)} />}</AnimatePresence>
       <AnimatePresence>{report && <SessionReport key="report" report={report} onClose={() => setReport(null)} />}</AnimatePresence>
       <ChatInvites />
+      <ShortcutSheet open={shortcuts} onClose={() => setShortcuts(false)} />
+      <WeeklyDigest />
       <AnimatePresence>{settings && !settings.onboarded && !couch && <Welcome key="welcome" settings={settings} saveSettings={saveSettings} onDone={() => setSettings((s) => ({ ...s, onboarded: true }))} />}</AnimatePresence>
       {introOn && introStyle !== 'none' && (!settings || settings.onboarded !== false) && (introStyle === 'cinematic' ? <CouchSplash key="intro" /> : <Splash key="intro" style={introStyle} onDone={() => setIntroOn(false)} />)}
       <DesktopLaunch library={library} />

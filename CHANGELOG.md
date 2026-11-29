@@ -12,6 +12,12 @@
 - Per-game controller layout for Gjallarhorn's own menu: turn the Back + Start menu off for one game, swap A and B, tune stick sensitivity (desktop: Library > game > Controller layout; couch: Options > Controller layout)
 - Video clips: the shelf now shows Game Bar, NVIDIA and Steam recordings with in-app playback, and the in-game menu can start / stop a Game Bar recording
 - Interface cleanup: grouped desktop sidebar (Play, Captures, Social, Manage, System), consistent page headers, tidier couch hint bar
+- Friends: an Activity feed (who's online and what they're playing right now) fills the chat pane when no conversation is open
+- New Achievements page (Social): the rarest achievements you haven't unlocked yet, across your whole Steam library, ranked by global rarity (Rescan on demand; results cached for a day)
+- Daily brief on Home now also flags a backlog of unplayed owned games, DLC on sale for games you own, and a GPU driver update worth a quick perf re-check
+- Library > a game's page now plots GPU temp and power trends across its play-session history, not just one session
+- Your week in gaming: a one-time-per-week recap on Home (total time, top game, longest session) once you've played anything in the last 7 days
+- Press ? anywhere for a keyboard & controller shortcuts reference
 
 - Five more launch screens: Aurora, Embers, Warp, Glitch and Horn call (12 styles in all)
 

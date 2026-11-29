@@ -133,6 +133,28 @@ export default function Friends() {
               <button className="btn aurora" type="submit" disabled={!draft.trim()}><Send size={14} />Send</button>
             </form>
           </>
+        ) : online.length > 0 ? (
+          <div style={{ padding: '32px 28px', overflowY: 'auto' }}>
+            <h2 style={{ marginTop: 0 }}>Activity feed</h2>
+            <p className="muted" style={{ marginTop: -4, marginBottom: 20 }}>Who's online and what they're playing, right now.</p>
+            {[
+              ['Playing now', online.filter((f) => f.appid)],
+              ['Online', online.filter((f) => !f.appid && f.state === 1)],
+              ['Away', online.filter((f) => !f.appid && f.state > 1)],
+            ].map(([label, rows]) => rows.length > 0 && (
+              <div key={label} style={{ marginBottom: 24 }}>
+                <div className="eyebrow" style={{ marginBottom: 10 }}>{label} · {rows.length}</div>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))', gap: 10 }}>
+                  {rows.map((f) => (
+                    <div key={f.id} className="fp-row" style={{ cursor: 'pointer' }} onClick={() => setSelId(f.id)}>
+                      {f.avatar ? <img src={f.avatar} alt="" className={`fp-av ${dotClass(f)}`} /> : <span className={`fp-av ${dotClass(f)}`} />}
+                      <div className="fp-txt"><b>{f.name}</b><small>{f.appid ? `Playing ${f.game || 'a game'}` : f.stateName}</small></div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
         ) : (
           <div className="fp-empty"><MessageCircle size={40} /><p>Pick a friend to chat.</p></div>
         )}

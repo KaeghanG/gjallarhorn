@@ -1,6 +1,6 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ChevronLeft, ChevronRight, Sparkles, Play, ArrowRight, Gift, TrendingDown, Gamepad2, BatteryWarning, Dices } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Sparkles, Play, ArrowRight, Gift, TrendingDown, Gamepad2, BatteryWarning, Dices, Cpu, PackageOpen, Tag } from 'lucide-react';
 import { UpdatesFeed } from '../components/NewsPanel.jsx';
 import { SectionHead, Skeletons, stagger, useAsync, Img, TiltCard } from '../components/ui.jsx';
 import { DealCard, SteamCard, FreeCard, PriceTag } from '../components/Cards.jsx';
@@ -61,22 +61,36 @@ function Row({ loading, error, children, h = 230 }) {
 }
 
 // "Today in your realm": one glance at what matters right now.
-function DailyBrief({ free, settings, setPage, openRoulette }) {
+function DailyBrief({ free, settings, setPage, openRoulette, library, saveSettings }) {
   const [emu, setEmu] = useState(0);
   const [battery, setBattery] = useState(false);
+  const [driverNote, setDriverNote] = useState(null);
   useEffect(() => {
     window.gjallar.emuUpdates().then((u) => setEmu(u.length)).catch(() => {});
     window.gjallar.onBattery().then(setBattery).catch(() => {});
-  }, []);
+    window.gjallar.hardware().then((hw) => {
+      const driver = hw?.gpu?.driver || null; // the resolved main GPU, not gpus[0] (a laptop's iGPU can sort first)
+      if (!driver || !settings) return;
+      // Only nudge when the driver actually changed since last launch (never on the very first run, before we had a baseline).
+      if (settings.lastSeenDriver && settings.lastSeenDriver !== driver) setDriverNote(driver);
+      if (settings.lastSeenDriver !== driver) saveSettings?.({ lastSeenDriver: driver });
+    }).catch(() => {});
+  }, []); // eslint-disable-line
   const freeNow = (free || []).filter((g) => g.now);
   const drops = (settings?.wishlist || []).filter((w) => w.addedPrice != null && w.lastPrice != null && w.lastPrice < w.addedPrice);
+  const backlog = (library?.games || []).filter((g) => !g.lastPlayed);
+  const backlogPick = useMemo(() => (backlog.length ? backlog[Math.floor(Math.random() * backlog.length)] : null), [backlog.length]);
+  const dlcDeals = settings?.dlcDeals || [];
   const hour = new Date().getHours();
   const greet = hour < 5 ? 'Late night in Midgard' : hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening';
   const items = [
     freeNow.length && { icon: Gift, text: `${freeNow.length} free on Epic: ${freeNow.map((g) => g.title).join(', ')}`, go: () => window.gjallar.open(freeNow[0].url) },
     drops.length && { icon: TrendingDown, text: `${drops.length} wishlist price drop${drops.length > 1 ? 's' : ''}: ${drops.map((d) => d.title).slice(0, 3).join(', ')}`, go: () => setPage('wishlist') },
+    dlcDeals.length && { icon: Tag, text: `${dlcDeals.length} DLC on sale for games you own: ${dlcDeals.map((d) => d.name).slice(0, 3).join(', ')}`, go: () => window.gjallar.open(dlcDeals[0].url) },
     emu && { icon: Gamepad2, text: `${emu} emulator update${emu > 1 ? 's' : ''} ready`, go: () => setPage('emulators') },
     battery && { icon: BatteryWarning, text: 'Running on battery: plug in for full GPU power before gaming', go: null },
+    driverNote && { icon: Cpu, text: `GPU driver updated to ${driverNote} — worth a quick re-check of your perf settings`, go: () => setPage('reports') },
+    backlog.length >= 3 && backlogPick && { icon: PackageOpen, text: `${backlog.length} games you own and haven't played — maybe ${backlogPick.name}?`, go: () => setPage('library') },
   ].filter(Boolean);
   return (
     <motion.div className="glass" style={{ padding: '18px 22px', marginTop: 18, display: 'flex', alignItems: 'center', gap: 22 }} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.2 }}>
@@ -96,7 +110,7 @@ function DailyBrief({ free, settings, setPage, openRoulette }) {
   );
 }
 
-export default function Home({ openGame, library, setPage, settings, openRoulette }) {
+export default function Home({ openGame, library, setPage, settings, saveSettings, openRoulette }) {
   const feat = useAsync(steamFeatured, []);
   const free = useAsync(epicFree, []);
   const top = useAsync(() => Promise.all([deals({ sort: 'Deal Rating', aaa: true }), stores()]), []);
@@ -108,7 +122,7 @@ export default function Home({ openGame, library, setPage, settings, openRoulett
   return (
     <>
       <Hero items={specials} onOpen={openGame} />
-      <DailyBrief free={free.data} settings={settings} setPage={setPage} openRoulette={openRoulette} />
+      <DailyBrief free={free.data} settings={settings} setPage={setPage} openRoulette={openRoulette} library={library} saveSettings={saveSettings} />
 
       {recent.length > 0 && (
         <div className="section">

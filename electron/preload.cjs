@@ -59,6 +59,8 @@ contextBridge.exposeInMainWorld('gjallar', {
   setFullscreen: (on) => call('win:fullscreen', on),
   power: (what) => call('power:action', what),
   achievements: (game) => call('ach:get', game),
+  rarestUnclaimed: (force) => call('ach:rarest', force),
+  onAchProgress: (fn) => { const h = (_e, p) => fn(p); ipcRenderer.on('ach:progress', h); return () => ipcRenderer.removeListener('ach:progress', h); },
   raSummary: () => call('ra:summary'),
   hardware: () => call('hw:get'),
   deckStatus: (appid) => call('deck:get', appid),

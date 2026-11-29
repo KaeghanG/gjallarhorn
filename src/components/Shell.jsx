@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
-import { House, Store, Library, Gift, Gamepad2, Settings, Search, Minus, Square, Copy, X, Heart, Joystick, Tv, HardDrive, Gamepad, Users, Wrench, Activity, Download, Camera } from 'lucide-react';
+import { House, Store, Library, Gift, Gamepad2, Settings, Search, Minus, Square, Copy, X, Heart, Joystick, Tv, HardDrive, Gamepad, Users, Wrench, Activity, Download, Camera, Trophy } from 'lucide-react';
 
 // ---------- Animated night sky: stars + shooting stars on canvas, aurora in CSS ----------
 export function Sky({ reduceMotion }) {
@@ -127,6 +127,7 @@ export const NAV = [
   { id: 'downloads', label: 'Downloads', icon: Download, rune: 'ᛞ' },
   { id: 'screenshots', label: 'Shots & clips', icon: Camera, rune: 'ᛊ' },
   { id: 'friends', label: 'Friends', icon: Users, rune: 'ᛈ' },
+  { id: 'achievements', label: 'Achievements', icon: Trophy, rune: 'ᛉ' },
   { id: 'wishlist', label: 'Wishlist', icon: Heart, rune: 'ᚹ' },
   { id: 'settings', label: 'Settings', icon: Settings, rune: 'ᛋ' },
   { id: 'couch', label: 'Couch mode', icon: Tv, rune: 'ᛉ' },
@@ -135,7 +136,7 @@ export const NAV = [
 const GROUPS = [
   ['Play', ['home', 'library', 'store', 'wishlist']],
   ['Captures', ['screenshots', 'reports']],
-  ['Social', ['friends', 'workshop']],
+  ['Social', ['friends', 'achievements', 'workshop']],
   ['Manage', ['downloads', 'storage', 'bundles', 'emulators', 'retro', 'controllers']],
 ];
 export function Sidebar({ page, setPage, counts = {} }) {

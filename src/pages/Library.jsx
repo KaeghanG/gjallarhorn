@@ -10,6 +10,7 @@ import LayoutEditor from '../components/LayoutEditor.jsx';
 import PerfPanel from '../components/PerfPanel.jsx';
 import { SectionHead as ProfHead } from '../components/ui.jsx';
 import AchievementsPanel from '../components/AchievementsPanel.jsx';
+import PerfTrend from '../components/PerfTrend.jsx';
 import NewsPanel from '../components/NewsPanel.jsx';
 import { gameInfo, TrailerVideo, GameBio } from '../components/Trailer.jsx';
 import { bytes, steamImg } from '../api.js';
@@ -248,6 +249,7 @@ function GameSheet({ game, onClose, onEdit, refreshLibrary, openReport, fav, isH
               {reports.slice(0, 5).map((r) => <button key={r.id} className="btn sm" onClick={() => openReport(r)}><Activity size={12} />{new Date(r.start).toLocaleDateString()} · {r.minutes} min</button>)}
             </div>
           )}
+          {reports.length > 0 && <div style={{ marginBottom: 30 }}><PerfTrend reports={reports} /></div>}
           <NewsPanel game={game} />
           {game.source === 'steam' && <AchievementsPanel game={game} />}
           <div style={{ height: 26 }} />
