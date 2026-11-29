@@ -1,9 +1,15 @@
 # Linux / Arch
 
-Gjallarhorn was built Windows-first; this is a from-scratch port of the Electron main process to Linux, written and
-reviewed without access to a real Linux machine. It targets **Arch, specifically Hyprland/Wayland** (the common
-"Omarchy"-style setup) - some pieces (window placement, the in-game overlay hotkey) are Hyprland-specific and won't
-work the same way on other compositors or on X11.
+Gjallarhorn was built Windows-first; this is a from-scratch port of the Electron main process to Linux. It targets
+**Arch, specifically Hyprland/Wayland** (the common "Omarchy"-style setup) - some pieces (window placement, the
+in-game overlay hotkey) are Hyprland-specific and won't work the same way on other compositors or on X11.
+
+Most of it has now been exercised against a real Linux kernel (WSL2/Ubuntu) - real `/proc`, `/sys`, SQLite, and a
+virtual gamepad created via `uinput` to drive the evdev reader end to end - which caught and fixed one real bug (the
+combo-hold callback was re-firing every tick instead of once) and confirmed a couple of things that were only
+reasoned about before (GNU tar genuinely cannot write zip format via `-a`, unlike Windows' bsdtar). What's **still**
+never been run is anything needing an actual Wayland compositor - no sandbox this was tested in has one - so
+`hyprctl`-based window placement/focus is the biggest remaining unknown. See the breakdown below.
 
 ## Building
 
@@ -18,31 +24,42 @@ Or build and install from source as a package:
 makepkg -si   # uses the PKGBUILD at the repo root
 ```
 
-## What should just work
+## Verified against a real Linux kernel (WSL2), not just reviewed
 
-- Steam library scanning, launching, store/price comparison, achievements, Steam chat, Workshop - all of this reads
-  Steam's own cross-platform data files (VDF/ACF) or talks to Steam's web APIs, which don't care what OS wrote them.
-- Epic via [Heroic Games Launcher](https://heroicgameslauncher.com/)/`legendary`, GOG via Heroic or a native GOG
-  Linux installer under `~/GOG Games`, and anything [Lutris](https://lutris.net/) manages (Ubisoft Connect,
-  Battle.net, EA, Riot, generic Wine prefixes).
-- Couch mode's own on-screen controller navigation (it's the browser Gamepad API, which Electron supports
-  identically on Linux).
-- Hardware info, volume (PipeWire/`wpctl`), brightness, battery, WiFi, power actions (`systemctl`).
-- Emulator detection (PATH binaries, Flatpak) - **not** the one-click GitHub-release installer Windows gets; Arch
-  users are expected to install via pacman/AUR instead (Gjallarhorn copies the right command to your clipboard).
+- **Steam/Epic/GOG library scanning** - real VDF and legendary/Heroic JSON files, parsed and matched correctly.
+- **Process detection** (`/proc`-based, used for session tracking and window placement) - confirmed it reads a
+  process's full `cmdline` rather than the kernel's 15-character-truncated `comm`, the whole reason it's implemented
+  that way.
+- **Storage mount-point grouping** - resolves real `/proc/mounts` entries correctly.
+- **Hardware info** - real `/proc/cpuinfo`/sysfs CPU data, real battery via `/sys/class/power_supply` (WSL2 happened
+  to pass the host's real battery through, a nice bonus).
+- **CPU tuning** (`perf.cjs`) - real sysfs `cpufreq` reads; "fullscreen optimizations" correctly refuses outright
+  (no Wayland equivalent exists).
+- **Lutris detection** - a real `sqlite3` query against a `pga.db`, correct filtering and `lutris:rungame/<slug>`
+  launch link.
+- **The in-game overlay hotkey and couch-mode-from-anywhere combo** (`padwatch.cjs`) - driven end to end with a
+  virtual gamepad (`uinput`/`python3-evdev`): device discovery via `/proc/bus/input/devices`, button bit-mapping,
+  analog stick scaling/inversion, and the Guide button all came back correct. **Found and fixed one real bug here**:
+  the combo callback fired repeatedly for as long as the combo was held instead of once (a `-Infinity` sentinel that
+  was supposed to mean "already fired" instead made the hold-duration check permanently true).
+- **Save backup/restore** - a full backup-then-restore round trip, byte-for-byte. Also directly confirmed the thing
+  the `.tar.gz`-instead-of-`.zip` fix was for: `tar -a -f out.zip` on real GNU tar does **not** produce valid zip
+  output (checked the magic bytes), proving that would have silently produced broken backups.
 
-## What's best-effort / likely needs fixing once actually run
+## Still genuinely unverified - no Wayland compositor exists in any sandbox this was tested in
 
-- **The in-game overlay hotkey and couch-mode-from-anywhere combo** read raw `/dev/input/eventN` devices directly.
-  Button codes are the kernel's own normalized ones (should be fine across controllers), but analog stick scaling
-  assumes the common Xbox-style `-32768..32767` range without querying each device's real range - sticks may read
-  oddly on non-Xbox-compatible pads. This needs a controller plugged in to actually verify.
-- **Window placement/focus** (launching a game on a specific monitor, "Resume game" bringing it back to front) goes
-  through `hyprctl`. The exact JSON field names/dispatch syntax are from documented Hyprland conventions, not a live
-  test - this is the single most likely thing to need a real fix.
+- **Window placement/focus** (launching a game on a specific monitor, "Resume game" bringing it back to front, the
+  Guide-button Big-Picture-close) all go through `hyprctl`. The exact JSON field names/dispatch syntax are from
+  documented Hyprland conventions, never actually run against a live Hyprland session - this is the single most
+  likely thing to need a real fix on the actual Omarchy box.
+- **Analog stick range** assumes the common Xbox-style `-32768..32767` range without querying each device's real
+  `EVIOCGABS` range (not reachable without a native ioctl binding) - button/combo detection doesn't depend on this
+  at all (verified above), but stick position display might be off on non-Xbox-compatible pads.
+- **Volume/WiFi/DND** (`wpctl`/`nmcli`/`makoctl`/`dunstctl`) only got as far as confirming they don't crash when
+  the relevant tool/hardware is absent - no PipeWire, NetworkManager, or notification daemon exists in the test
+  sandbox to check the real values against.
 - **Save backup/restore** only resolves the Proton-prefix path for Steam games (`compatdata/<appid>/pfx/...`) - a
   Lutris- or Heroic-managed game's Wine prefix lives somewhere else and isn't searched.
-- **Do Not Disturb** tries `makoctl` then `dunstctl` - whichever notification daemon you're actually running.
 
 ## No Linux equivalent (disabled, not ported)
 
