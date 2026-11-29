@@ -15,7 +15,7 @@ import NewsPanel from '../components/NewsPanel.jsx';
 import { gameInfo, TrailerVideo, GameBio } from '../components/Trailer.jsx';
 import { bytes, steamImg } from '../api.js';
 
-const SRC = { steam: { label: 'Steam', cls: 'blue' }, epic: { label: 'Epic', cls: '' }, custom: { label: 'Custom', cls: 'violet' }, riot: { label: 'Riot', cls: 'red' }, gog: { label: 'GOG', cls: 'violet' }, ubisoft: { label: 'Ubisoft', cls: 'blue' }, battlenet: { label: 'Battle.net', cls: 'blue' }, ea: { label: 'EA', cls: 'red' }, shortcut: { label: 'Steam shortcut', cls: 'violet' } };
+const SRC = { steam: { label: 'Steam', cls: 'blue' }, epic: { label: 'Epic', cls: '' }, custom: { label: 'Custom', cls: 'violet' }, riot: { label: 'Riot', cls: 'red' }, gog: { label: 'GOG', cls: 'violet' }, ubisoft: { label: 'Ubisoft', cls: 'blue' }, battlenet: { label: 'Battle.net', cls: 'blue' }, ea: { label: 'EA', cls: 'red' }, shortcut: { label: 'Steam shortcut', cls: 'violet' }, lutris: { label: 'Lutris', cls: 'gold' } };
 
 const SORTS = { recent: 'Recently played', playtime: 'Most played', name: 'Name', size: 'Size' };
 

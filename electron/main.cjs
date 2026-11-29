@@ -2,6 +2,7 @@ const { app, BrowserWindow, ipcMain, shell, dialog, Notification, globalShortcut
 const path = require('path');
 const fs = require('fs');
 const net = require('./lib/net.cjs');
+const { isLinux, which } = require('./lib/platform.cjs');
 const library = require('./lib/library.cjs');
 const tweaks = require('./lib/tweaks.cjs');
 const optiscaler = require('./lib/optiscaler.cjs');
@@ -158,12 +159,19 @@ async function launchGame(game) {
     const list = settings.load().customGames || [];
     settings.save({ customGames: list.map((g) => (g.id === game.customId ? { ...g, lastPlayed: Date.now() } : g)) });
   } else if (game.source === 'steam' && game.appid) {
-    // Big Picture-style launch: `steam.exe -silent -applaunch <id> <args>` starts the game directly, keeps the Steam window
+    // Big Picture-style launch: `-silent -applaunch <id> <args>` starts the game directly, keeps the Steam window
     // hidden (tray only) and passes launch options WITHOUT Steam's "allow arguments?" dialog that steam://run shows.
-    const steamExe = path.join(library.steamRoot() || 'C:\\Program Files (x86)\\Steam', 'steam.exe');
-    if (fs.existsSync(steamExe)) {
+    // Same flags on Linux Steam (Valve keeps the CLI consistent across platforms) - only the binary differs.
+    const steamBin = isLinux ? (which('steam') || which('steam.sh')) : path.join(library.steamRoot() || 'C:\\Program Files (x86)\\Steam', 'steam.exe');
+    const steamFlatpak = isLinux && !steamBin && which('flatpak') ? 'flatpak' : null;
+    if (steamBin && fs.existsSync(steamBin)) {
       const { spawn } = require('child_process');
-      const child = spawn(steamExe, ['-silent', '-applaunch', game.appid, ...library.splitArgs(args || '')], { detached: true, stdio: 'ignore' });
+      const child = spawn(steamBin, ['-silent', '-applaunch', game.appid, ...library.splitArgs(args || '')], { detached: true, stdio: 'ignore' });
+      child.on('error', () => {});
+      child.unref();
+    } else if (steamFlatpak) {
+      const { spawn } = require('child_process');
+      const child = spawn(steamFlatpak, ['run', 'com.valvesoftware.Steam', '-silent', '-applaunch', game.appid, ...library.splitArgs(args || '')], { detached: true, stdio: 'ignore' });
       child.on('error', () => {});
       child.unref();
     } else {
@@ -172,10 +180,10 @@ async function launchGame(game) {
   } else if (game.source === 'shortcut') {
     library.launchCustom(args != null && args !== '' ? { ...game, args } : game); // a game added to Steam as a non-Steam shortcut
   } else if (game.launchExe) {
-    // Riot / GOG: start through the store's own launcher/executable (extra user launch options are appended).
+    // Riot / GOG / Linux Epic (legendary) / Linux GOG (Heroic): start through the store's own launcher/executable.
     require('./lib/launchers.cjs').launchExe(args ? { ...game, launchArgs: [...(game.launchArgs || []), ...library.splitArgs(args)] } : game);
   } else {
-    if (!/^(steam|com\.epicgames\.launcher|uplay):/i.test(game.launch || '')) throw new Error('No launcher for this game');
+    if (!/^(steam|com\.epicgames\.launcher|uplay|lutris):/i.test(game.launch || '')) throw new Error('No launcher for this game');
     await shell.openExternal(game.launch);
   }
   startSession(game, target);
@@ -422,6 +430,9 @@ handle('install:start', async (appid, lib) => { const r = await installer.start(
 handle('install:status', (appid) => installer.status(appid, installStartedAt[String(appid)]));
 handle('install:steamDialog', (appid) => installer.steamDialog(appid));
 handle('owned:install', async (g) => {
+  // Linux Epic installs go through legendary directly (there's no registered protocol link to open the way Windows has).
+  const leg = /^legendary:install:(.+)$/.exec(g.install || '');
+  if (leg) { require('child_process').spawn('legendary', ['install', leg[1], '-y'], { detached: true, stdio: 'ignore' }).unref(); return true; }
   if (!/^(steam:\/\/install\/\d+|com\.epicgames\.launcher:\/\/apps\/)/.test(g.install || '')) throw new Error('No installer link for this game');
   await shell.openExternal(g.install);
   return true;

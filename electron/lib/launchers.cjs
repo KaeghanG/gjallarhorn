@@ -3,7 +3,8 @@
 // Each game has the same shape as library.cjs entries. Launch is either a protocol link (`launch`) or an executable (`launchExe` + `launchArgs`).
 const fs = require('fs');
 const path = require('path');
-const { execFileSync } = require('child_process');
+const { execFileSync, execFile } = require('child_process');
+const { isLinux, which, home } = require('./platform.cjs');
 
 const reg = (key) => {
   try { return execFileSync('reg', ['query', key, '/s'], { encoding: 'utf8', windowsHide: true, timeout: 20000, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return ''; }
@@ -117,7 +118,81 @@ function scanByPublisher(publisher, source, skipName) {
 const scanBattlenet = () => scanByPublisher(/blizzard/i, 'battlenet', /battle\.net|agent/i);
 const scanEA = () => scanByPublisher(/electronic arts/i, 'ea', /^ea app|^origin|ea desktop|anticheat/i);
 
-function scanOthers() { return [...scanRiot(), ...scanGog(), ...scanUbisoft(), ...scanBattlenet(), ...scanEA()]; }
+// ---------- Linux: GOG (native Linux installers, plus Heroic-managed installs via gogdl) ----------
+function scanGogLinux() {
+  const games = [];
+  // Heroic drives gogdl under the hood; by default it keeps its own config (not legendary's) under ~/.config/heroic.
+  const heroicBase = path.join(home(), '.config', 'heroic');
+  try {
+    const raw = JSON.parse(fs.readFileSync(path.join(heroicBase, 'gog_store', 'installed.json'), 'utf8'));
+    const list = Array.isArray(raw) ? raw : raw.installed || [];
+    // The library/title cache's filename has moved between Heroic versions - try the known candidates, title falls
+    // back to the raw app id if none match (still a usable, if plain, library entry).
+    let titles = new Map();
+    for (const rel of ['store_cache/gog_library.json', 'gog_store/library.json']) {
+      try {
+        const lib = JSON.parse(fs.readFileSync(path.join(heroicBase, rel), 'utf8')).games || [];
+        titles = new Map(lib.map((g) => [g.app_name || g.appName, g]));
+        break;
+      } catch {}
+    }
+    for (const j of list) {
+      const appName = j.appName || j.app_name;
+      const dir = j.install_path || j.installPath;
+      if (!appName || !dir || !fs.existsSync(dir)) continue;
+      const meta = titles.get(appName);
+      games.push({
+        key: `gog-${appName}`, source: 'gog', appid: null, name: meta?.title || appName, dir,
+        // Launching a specific Heroic-managed game from outside Heroic isn't a stable, documented interface across
+        // versions/install methods (AppImage vs Flatpak vs AUR bundle gogdl differently) - open Heroic itself rather
+        // than guess a CLI/protocol surface that might silently do nothing. which(null) below correctly surfaces as
+        // "launcher not found" (via launchExe() in this file) if Heroic isn't on PATH, rather than silently failing.
+        launchExe: which('heroic'), launchArgs: [],
+        sizeBytes: 0, lastPlayed: 0, cover: meta?.art_square || meta?.art_cover || null, hero: meta?.art_background || null, header: null,
+      });
+    }
+  } catch {}
+  // GOG's own Linux installer (.sh) is self-contained and far more stable to launch directly: it extracts to a folder
+  // with a start.sh script, conventionally (but not necessarily) under ~/GOG Games.
+  try {
+    const root = path.join(home(), 'GOG Games');
+    for (const name of fs.readdirSync(root)) {
+      const dir = path.join(root, name);
+      const start = path.join(dir, 'start.sh');
+      if (!fs.existsSync(start) || games.some((g) => g.dir === dir)) continue;
+      games.push({ key: `gog-native-${name}`, source: 'gog', appid: null, name, dir, launchExe: start, launchArgs: [], sizeBytes: 0, lastPlayed: 0, cover: null, hero: null, header: null });
+    }
+  } catch {}
+  return games;
+}
+
+// ---------- Linux: everything else (Riot, Ubisoft Connect, Battle.net, EA, generic Wine prefixes) via Lutris ----------
+// Lutris is the de facto way to run Windows-only launchers on Linux; it keeps one SQLite database of every game it
+// manages regardless of which store's installer it wrapped, so unlike Windows there's no reason to special-case each
+// publisher separately here - whatever Lutris has installed, Gjallarhorn can list and hand back to `lutris lutris:rungame/<slug>`
+// (a stable, documented Lutris URI, the same one its own desktop shortcuts use).
+function scanLutris() {
+  const db = path.join(home(), '.local', 'share', 'lutris', 'pga.db');
+  if (!fs.existsSync(db) || !which('sqlite3')) return [];
+  let out = '';
+  try { out = execFileSync('sqlite3', ['-separator', '\t', db, "SELECT slug,name,runner,directory FROM games WHERE installed=1"], { encoding: 'utf8' }); } catch { return []; }
+  const games = [];
+  for (const line of out.split(/\r?\n/)) {
+    const [slug, name, runner, dir] = line.split('\t');
+    if (!slug || !name) continue;
+    games.push({
+      key: `lutris-${slug}`, source: 'lutris', appid: null, name: `${name}${runner ? ` (${runner})` : ''}`, dir: dir || null, exe: null,
+      launch: `lutris:rungame/${slug}`,
+      sizeBytes: 0, lastPlayed: 0, cover: null, hero: null, header: null,
+    });
+  }
+  return games;
+}
+
+function scanOthers() {
+  if (isLinux) return [...scanGogLinux(), ...scanLutris()];
+  return [...scanRiot(), ...scanGog(), ...scanUbisoft(), ...scanBattlenet(), ...scanEA()];
+}
 
 // Launch a game that has `launchExe` (Riot, GOG). Returns true or throws.
 function launchExe(game) {

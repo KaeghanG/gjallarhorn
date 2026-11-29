@@ -4,9 +4,11 @@
 const fs = require('fs');
 const path = require('path');
 const net = require('./net.cjs');
-const { parseVdf } = require('./library.cjs');
+const { isLinux, home } = require('./platform.cjs');
+const library = require('./library.cjs');
+const { parseVdf } = library;
 
-function steamUsers(steamRoot = 'C:\\Program Files (x86)\\Steam') {
+function steamUsers(steamRoot = library.steamRoot()) {
   try {
     const v = parseVdf(fs.readFileSync(path.join(steamRoot, 'config', 'loginusers.vdf'), 'utf8')).users || {};
     return Object.entries(v).map(([id, u]) => ({ id, name: u.PersonaName, recent: u.MostRecent === '1' }));
@@ -60,7 +62,28 @@ function epicOwnedV2() {
   return out;
 }
 
+// legendary only lists entitlements it has actually seen, cached one file per app under metadata/ after the library has
+// been synced at least once (Heroic does this automatically; a bare legendary install needs `legendary list-games` run
+// once). There's no separate "owned but not installed" endpoint the way Steam's Web API has one.
+function epicOwnedLinux() {
+  const base = path.join(home(), '.config', 'legendary');
+  let files = [];
+  try { files = fs.readdirSync(path.join(base, 'metadata')).filter((f) => f.endsWith('.json')); } catch { return []; }
+  const out = [];
+  for (const f of files) {
+    try {
+      const j = JSON.parse(fs.readFileSync(path.join(base, 'metadata', f), 'utf8'));
+      const it = j.metadata;
+      if (!it?.title || it.customAttributes?.CloudSaveFolder?.type === 'DLC') continue; // best-effort: skip obvious DLC/addon entries
+      const img = (it.keyImages || []).find((k) => k.type === 'DieselGameBoxTall') || (it.keyImages || [])[0];
+      out.push({ key: `epic-${j.app_name}`, source: 'epic', appid: null, name: it.title, cover: img?.url || null, install: `legendary:install:${j.app_name}` });
+    } catch {}
+  }
+  return out;
+}
+
 function epicOwned() {
+  if (isLinux) return epicOwnedLinux();
   const v2 = epicOwnedV2();
   if (fs.existsSync(path.join(process.env.LOCALAPPDATA || '', 'com.epicgames.eglv2'))) return v2;
   const f = path.join(process.env.LOCALAPPDATA || '', 'EpicGamesLauncher', 'Saved', 'Data', 'Catalog', 'catcache.bin');
