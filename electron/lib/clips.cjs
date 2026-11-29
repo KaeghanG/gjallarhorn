@@ -4,6 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFile } = require('child_process');
+const { isLinux } = require('./platform.cjs');
 
 const VID = /\.(mp4|mkv|webm|mov)$/i;
 
@@ -43,6 +44,9 @@ public class GjK { [DllImport("user32.dll")] public static extern void keybd_eve
 "@
 $d=@(0x5B,0x12,0x52); foreach($k in $d){[GjK]::keybd_event($k,0,0,[UIntPtr]::Zero)}; Start-Sleep -Milliseconds 80; foreach($k in @(0x52,0x12,0x5B)){[GjK]::keybd_event($k,0,2,[UIntPtr]::Zero)}`;
 function toggleRecording() {
+  // Xbox Game Bar is Windows-only; main.cjs's overlay action already refuses this clearly before it would get here,
+  // this is just defense in depth for any other caller.
+  if (isLinux) return Promise.reject(new Error('Clip recording needs Xbox Game Bar, which is Windows-only'));
   return new Promise((resolve) => execFile('powershell', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', KEYS_PS], { windowsHide: true, timeout: 8000 }, (err) => resolve(!err)));
 }
 

@@ -5,6 +5,13 @@ const { execFileSync } = require('child_process');
 const { app } = require('electron');
 const net = require('./net.cjs');
 const tweaks = require('./tweaks.cjs');
+const { isLinux } = require('./platform.cjs');
+
+// OptiScaler works by proxying a DLL a Windows game already loads (dxgi.dll, winmm.dll, ...) - a technique with no
+// Linux/Wayland equivalent. It's not "ported" so much as genuinely inapplicable: Proton-run games get their own
+// separate upscaler-override mechanisms (DXVK_NVAPI, vkBasalt) that work completely differently and aren't something
+// this module's install/extract/proxy-DLL flow could reasonably grow into. Disabled outright rather than guessed at.
+const UNSUPPORTED = 'OptiScaler has no Linux/Proton equivalent (it proxies a Windows DLL the game loads directly) - Proton has its own separate upscaler-override tools (DXVK_NVAPI, vkBasalt) instead';
 
 const REPO_API = 'https://api.github.com/repos/optiscaler/OptiScaler/releases/latest';
 const PROXIES = ['dxgi.dll', 'winmm.dll', 'version.dll', 'dbghelp.dll', 'd3d12.dll', 'wininet.dll', 'winhttp.dll'];
@@ -37,6 +44,7 @@ function localVersions() {
 }
 
 async function info() {
+  if (isLinux) return { latest: null, local: [], sevenZip: false, proxies: [], unsupported: UNSUPPORTED };
   let latest = null;
   try {
     const r = await net.get(REPO_API);
@@ -49,6 +57,7 @@ async function info() {
 }
 
 async function download(onProgress) {
+  if (isLinux) throw new Error(UNSUPPORTED);
   const { latest } = await info();
   if (!latest?.asset) throw new Error(latest?.error || 'No release asset found');
   const dir = path.join(baseDir(), latest.tag);
@@ -65,6 +74,7 @@ async function download(onProgress) {
 }
 
 function install(game, { version, proxy = 'dxgi.dll', targetDir } = {}) {
+  if (isLinux) throw new Error(UNSUPPORTED);
   if (!PROXIES.includes(proxy)) throw new Error('Unsupported proxy name');
   const st = tweaks.loadState(game.key);
   if (st.optiscaler) throw new Error('OptiScaler is already installed for this game');

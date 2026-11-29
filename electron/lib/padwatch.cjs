@@ -6,8 +6,9 @@
 // It prints "COMBO" when the chosen buttons are held ~0.9 s (opens couch mode from anywhere), and "S <buttons> <lx> <ly>" on every state change.
 const fs = require('fs');
 const path = require('path');
-const { spawn } = require('child_process');
+const { spawn, execFileSync } = require('child_process');
 const { app } = require('electron');
+const { isLinux } = require('./platform.cjs');
 
 // XInput button bits (also used for the HID mapping)
 const BITS = { up: 0x1, down: 0x2, left: 0x4, right: 0x8, start: 0x10, back: 0x20, ls: 0x40, rs: 0x80, lb: 0x100, rb: 0x200, a: 0x1000, b: 0x2000, x: 0x4000, y: 0x8000 };
@@ -146,11 +147,100 @@ while ($true) {
 }
 `;
 
+// ---------- Linux: raw evdev reading ----------
+// Same reason the Windows version avoids the browser Gamepad API: a page only receives gamepad input while focused,
+// which would break the "open couch mode / in-game menu from anywhere" feature entirely. Button codes are the
+// kernel's own normalized BTN_* constants (linux/input-event-codes.h) - modern drivers (xpad, xpadneo, hid-sony,
+// hid-nintendo) all map onto these the same way, so unlike the Windows winmm path there's no per-vendor branching.
+// Caveat: analog stick scaling assumes the common -32768..32767 range (true for Xbox-compatible pads via xpad/
+// xpadneo, the most common case) without querying each device's real EVIOCGABS range, which pure Node can't do
+// without a native ioctl binding - stick VALUES may be off on other controllers, but button/combo detection (the
+// actual point of this file) doesn't depend on them at all.
+const EVT = { A: 0x130, B: 0x131, X: 0x133, Y: 0x134, TL: 0x136, TR: 0x137, SELECT: 0x13a, START: 0x13b, MODE: 0x13c, THUMBL: 0x13d, THUMBR: 0x13e };
+const ABS_X = 0x00, ABS_Y = 0x01, ABS_HAT0X = 0x10, ABS_HAT0Y = 0x11;
+const EVENT_SIZE = 24; // struct input_event on 64-bit Linux: timeval(16) + u16 type + u16 code + s32 value
+const KEY_BIT = { [EVT.A]: BITS.a, [EVT.B]: BITS.b, [EVT.X]: BITS.x, [EVT.Y]: BITS.y, [EVT.TL]: BITS.lb, [EVT.TR]: BITS.rb, [EVT.SELECT]: BITS.back, [EVT.START]: BITS.start, [EVT.THUMBL]: BITS.ls, [EVT.THUMBR]: BITS.rs };
+
+function discoverPads() {
+  let text = '';
+  try { text = fs.readFileSync('/proc/bus/input/devices', 'utf8'); } catch { return []; }
+  const pads = [];
+  for (const block of text.split('\n\n')) {
+    const handlers = /H: Handlers=(.+)/.exec(block)?.[1] || '';
+    if (!/\bjs\d+\b/.test(handlers)) continue; // real gamepads register a legacy joystick handler alongside the evdev one
+    const ev = /\b(event\d+)\b/.exec(handlers)?.[1];
+    if (!ev) continue;
+    pads.push({ dev: `/dev/input/${ev}`, name: /N: Name="([^"]*)"/.exec(block)?.[1] || '' });
+  }
+  return pads;
+}
+function openPad(padInfo, onEvent) {
+  let fd;
+  try { fd = fs.openSync(padInfo.dev, 'r'); } catch { return null; } // permission denied without a udev uaccess tag, or already gone
+  const stream = fs.createReadStream(null, { fd, highWaterMark: EVENT_SIZE * 8 });
+  let leftover = Buffer.alloc(0);
+  stream.on('data', (chunk) => {
+    const data = leftover.length ? Buffer.concat([leftover, chunk]) : chunk;
+    let i = 0;
+    for (; i + EVENT_SIZE <= data.length; i += EVENT_SIZE) onEvent(data.readUInt16LE(i + 16), data.readUInt16LE(i + 18), data.readInt32LE(i + 20));
+    leftover = data.subarray(i);
+  });
+  stream.on('error', () => {});
+  return stream;
+}
+function hyprctlJson(args) {
+  try { return JSON.parse(execFileSync('hyprctl', ['-j', ...args], { encoding: 'utf8', timeout: 3000 })); } catch { return null; }
+}
+// Steam opens its own Big Picture window when the Guide button is pressed; Gjallarhorn's couch mode replaces it, same
+// intent as the Windows version's CloseBpm(), via Hyprland's own IPC instead of EnumWindows/PostMessage.
+function closeSteamBigPicture() {
+  const clients = hyprctlJson(['clients']) || [];
+  let n = 0;
+  for (const c of clients) if (/big picture/i.test(c.title || '')) { try { execFileSync('hyprctl', ['dispatch', 'closewindow', `pid:${c.pid}`]); n++; } catch {} }
+  return n;
+}
+function startLinux(combo, onCombo, onState, onGuide, onType, onBpm) {
+  const mask = COMBOS[combo] ?? COMBOS['back+start'];
+  const pads = discoverPads();
+  const st = { btn: 0, lx: 0, ly: 0, hatX: 0, hatY: 0, any: false };
+  let heldSince = 0, guideHeld = false, bpmCountdown = 0, lastLine = null, reportedFamily = '';
+  const dpadMask = BITS.up | BITS.down | BITS.left | BITS.right;
+  const liveButtons = () => (st.btn & ~dpadMask) | (st.hatX < 0 ? BITS.left : 0) | (st.hatX > 0 ? BITS.right : 0) | (st.hatY < 0 ? BITS.up : 0) | (st.hatY > 0 ? BITS.down : 0);
+  const tick = () => {
+    const btn = liveButtons();
+    if (mask !== 0 && st.any && (btn & mask) === mask) { heldSince ||= Date.now(); if (Date.now() - heldSince > 900) { heldSince = -Infinity; onCombo(); } }
+    else if (heldSince !== -Infinity) heldSince = 0;
+    if (bpmCountdown > 0) { bpmCountdown--; if (bpmCountdown % 5 === 0 && closeSteamBigPicture() > 0 && onBpm) onBpm(); }
+    if (st.any && reportedFamily !== 'linux') { reportedFamily = 'linux'; if (onType) onType('generic'); } // no per-vendor family distinction needed (see header comment)
+    const line = st.any ? `${btn},${st.lx},${st.ly}` : 'none';
+    if (line !== lastLine && onState) { onState(st.any ? { connected: true, buttons: btn, lx: st.lx, ly: st.ly } : { connected: false, buttons: 0, lx: 0, ly: 0 }); lastLine = line; }
+  };
+  const interval = setInterval(tick, 25);
+  const watchers = pads.map((p) => openPad(p, (type, code, value) => {
+    st.any = true;
+    if (type === 1) { // EV_KEY
+      const bit = KEY_BIT[code];
+      if (bit) st.btn = value ? (st.btn | bit) : (st.btn & ~bit);
+      if (code === EVT.MODE) { if (value && !guideHeld) { guideHeld = true; if (onGuide) onGuide(); bpmCountdown = 80; } else if (!value) guideHeld = false; }
+    } else if (type === 3) { // EV_ABS
+      if (code === ABS_X) st.lx = Math.round(value / 3277);
+      else if (code === ABS_Y) st.ly = -Math.round(value / 3277); // evdev Y typically reports down-positive; this file's convention is up-positive
+      else if (code === ABS_HAT0X) st.hatX = value;
+      else if (code === ABS_HAT0Y) st.hatY = value;
+    }
+  })).filter(Boolean);
+  return { stop: () => { clearInterval(interval); for (const w of watchers) { try { w.close(); } catch {} } } };
+}
+
 let child = null;
+let linuxWatcher = null;
 // Taskbar: while couch mode is open a flag file exists and the watcher keeps the Windows taskbar hidden (even when another window has focus).
 const tbFlagFile = () => path.join(app.getPath('userData'), 'hide-taskbar.flag');
 const TB_SHOW = "Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;public static class T{[DllImport(\"user32.dll\")]static extern IntPtr FindWindow(string c,string t);[DllImport(\"user32.dll\")]static extern IntPtr FindWindowEx(IntPtr p,IntPtr a,string c,string t);[DllImport(\"user32.dll\")]static extern bool ShowWindow(IntPtr h,int c);public static void S(int cmd){IntPtr h=FindWindow(\"Shell_TrayWnd\",null);if(h!=IntPtr.Zero)ShowWindow(h,cmd);IntPtr s=IntPtr.Zero;while((s=FindWindowEx(IntPtr.Zero,s,\"Shell_SecondaryTrayWnd\",null))!=IntPtr.Zero)ShowWindow(s,cmd);}}'; [T]::S(5)";
 function setTaskbarHidden(hide) {
+  // There's no single "the taskbar" on Hyprland the way Windows has one - users run waybar, ags, eww, or nothing at
+  // all, each with its own (if any) IPC for hide/show. Not standardized enough to target safely; no-op on Linux.
+  if (isLinux) return;
   try {
     if (hide) fs.writeFileSync(tbFlagFile(), '1');
     else { try { fs.unlinkSync(tbFlagFile()); } catch {} showTaskbar(); }
@@ -158,12 +248,20 @@ function setTaskbarHidden(hide) {
 }
 // Always safe to call: forces the taskbar visible (startup, couch exit, app quit).
 function showTaskbar(sync) {
+  if (isLinux) return;
   const args = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', TB_SHOW];
   try { if (sync) require('child_process').execFileSync('powershell', args, { windowsHide: true, timeout: 8000 }); else require('child_process').execFile('powershell', args, { windowsHide: true }, () => {}); } catch {}
 }
 let currentCombo = null;
 // onState({ connected, buttons, lx, ly }) with lx/ly in -10..10 (up is positive).
 function start(combo, onCombo, onState, onGuide, onType, onBpm) {
+  if (isLinux) {
+    if (linuxWatcher && currentCombo === combo) return;
+    stop();
+    currentCombo = combo;
+    linuxWatcher = startLinux(combo, onCombo, onState, onGuide, onType, onBpm);
+    return;
+  }
   if (child && currentCombo === combo) return; // already running with these settings: don't pay the PowerShell start-up again
   stop();
   currentCombo = combo;
@@ -195,6 +293,8 @@ function start(combo, onCombo, onState, onGuide, onType, onBpm) {
   });
 }
 function stop() {
+  try { linuxWatcher?.stop(); } catch {}
+  linuxWatcher = null;
   try { child?.kill(); } catch {}
   child = null;
   currentCombo = null;
