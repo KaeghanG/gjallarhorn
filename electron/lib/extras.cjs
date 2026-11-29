@@ -16,19 +16,24 @@ async function achievements(game, { steamKey, steamId }) {
     // No Web API key: fall back to the same public-profile scrape couch mode uses, rather than just refusing.
     const pub = await require('./system.cjs').achievementsPublic(game.appid, steamId).catch((e) => ({ error: e.message }));
     if (pub.error || !pub.list?.length) return { steam: null, error: pub.error || 'Add your Steam Web API key in Settings → Store accounts, or make your Game details public, to see your achievements.' };
-    const items = pub.list.map((a) => ({ id: a.id, name: a.name, desc: a.desc, icon: a.icon, iconGray: a.icon, achieved: a.unlocked, unlockTime: a.unlockTime, globalPct: a.percent, hidden: false }));
+    // `hidden` here comes from the scrape itself (system.cjs), not a real schema flag - GetSchemaForGame needs a key we don't have in this branch.
+    const items = pub.list.map((a) => ({ id: a.id, name: a.name, desc: a.desc, icon: a.icon, iconGray: a.icon, achieved: a.unlocked, unlockTime: a.unlockTime, globalPct: a.percent, hidden: a.hidden }));
     return { steam: { total: items.length, unlocked: pub.unlocked, items }, error: null };
   }
   const id = steamId || steamUsers().find((u) => u.recent)?.id || steamUsers()[0]?.id;
   if (!id) return { steam: null, error: 'Could not find your SteamID.' };
   const k = encodeURIComponent(steamKey);
+  let mineErr = null;
   const [schema, mine, global] = await Promise.all([
     net.get(`${STEAM}/ISteamUserStats/GetSchemaForGame/v2/?key=${k}&appid=${game.appid}&l=english`).catch(() => null),
-    net.get(`${STEAM}/ISteamUserStats/GetPlayerAchievements/v1/?key=${k}&steamid=${id}&appid=${game.appid}&l=english`, { fresh: true }).catch(() => null),
+    net.get(`${STEAM}/ISteamUserStats/GetPlayerAchievements/v1/?key=${k}&steamid=${id}&appid=${game.appid}&l=english`, { fresh: true }).catch((e) => { mineErr = e; return null; }),
     net.get(`${STEAM}/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/?gameid=${game.appid}`).catch(() => null),
   ]);
   const defs = schema?.game?.availableGameStats?.achievements || [];
   if (!defs.length) return { steam: null, error: 'This game has no Steam achievements.' };
+  // A network/API failure here (not a "profile is private" response) must not fall through as "0 achievements unlocked" -
+  // that would report real unlocks as still-locked, which rarestUnclaimed() would then surface as fact.
+  if (!mine && mineErr) return { steam: null, error: `Couldn't load your unlock status: ${mineErr.message}` };
   const got = new Map((mine?.playerstats?.achievements || []).map((a) => [a.apiname, a]));
   const pct = new Map((global?.achievementpercentages?.achievements || []).map((a) => [a.name, Number(a.percent)]));
   const items = defs.map((d) => {
@@ -51,19 +56,23 @@ async function achievements(game, { steamKey, steamId }) {
 async function rarestUnclaimed(games, creds, { limit = 20, onProgress } = {}) {
   const steamGames = games.filter((g) => g.source === 'steam' && g.appid);
   const locked = [];
-  let scanned = 0;
+  let scanned = 0, failed = 0;
   for (const game of steamGames) {
     try {
       const r = await achievements(game, creds);
-      for (const a of r.steam?.items || []) {
+      if (r.steam) for (const a of r.steam.items || []) {
         if (!a.achieved && a.globalPct != null) locked.push({ ...a, gameKey: game.key, gameName: game.name });
-      }
-    } catch {}
+      } else failed++;
+    } catch { failed++; }
     scanned++;
     onProgress?.(scanned, steamGames.length);
+    // Without a key this hits steamcommunity.com/api.steampowered.com once per game with no key-holder's higher rate limit -
+    // confirmed in testing to draw real 429s well under what net.cjs's single retry can fully absorb across a whole library,
+    // so the gap is deliberately generous (a big library staying accurate matters more here than scan speed).
+    if (!creds?.steamKey) await new Promise((r) => setTimeout(r, 400));
   }
   locked.sort((a, b) => a.globalPct - b.globalPct);
-  return { items: locked.slice(0, limit), gamesScanned: scanned, gamesTotal: steamGames.length };
+  return { items: locked.slice(0, limit), gamesScanned: scanned, gamesTotal: steamGames.length, gamesFailed: failed };
 }
 
 // ---------- RetroAchievements ----------

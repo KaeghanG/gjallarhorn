@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Gem, RefreshCw, Trophy } from 'lucide-react';
 import { PageHead } from '../components/ui.jsx';
@@ -8,11 +8,13 @@ export default function Achievements() {
   const [progress, setProgress] = useState(null);
   const [scanning, setScanning] = useState(false);
   const [err, setErr] = useState('');
+  const mounted = useRef(true);
+  useEffect(() => () => { mounted.current = false; }, []);
 
   const load = (force) => {
     setScanning(true); setErr('');
-    window.gjallar.rarestUnclaimed(force).then((r) => { setData(r); setScanning(false); setProgress(null); })
-      .catch((e) => { setErr(e.message); setScanning(false); setProgress(null); });
+    window.gjallar.rarestUnclaimed(force).then((r) => { if (mounted.current) { setData(r); setScanning(false); setProgress(null); } })
+      .catch((e) => { if (mounted.current) { setErr(e.message); setScanning(false); setProgress(null); } });
   };
   useEffect(() => {
     load(false);
@@ -26,7 +28,12 @@ export default function Achievements() {
         <button className="btn sm" disabled={scanning} onClick={() => load(true)}>
           <RefreshCw size={13} className={scanning ? 'spin' : ''} />{scanning ? 'Scanning…' : 'Rescan library'}
         </button>
-        {data?.scannedAt && <span className="muted" style={{ fontSize: 12.5 }}>Last scanned {new Date(data.scannedAt).toLocaleString()} · {data.gamesTotal} Steam games checked</span>}
+        {data?.scannedAt && (
+          <span className="muted" style={{ fontSize: 12.5 }}>
+            Last scanned {new Date(data.scannedAt).toLocaleString()} · {data.gamesTotal} Steam games checked
+            {data.gamesFailed > 0 && ` (${data.gamesFailed} couldn't be checked)`}
+          </span>
+        )}
         {scanning && progress && <span className="muted" style={{ fontSize: 12.5 }}>Checking game {progress.scanned} of {progress.total}…</span>}
       </div>
 

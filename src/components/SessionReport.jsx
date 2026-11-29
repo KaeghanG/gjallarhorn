@@ -58,8 +58,8 @@ export default function SessionReport({ report, onClose }) {
               </div>
             </div>
 
-            <Sparkline title="GPU temperature °C" points={samples.filter((s) => s.temp != null).map((s) => ({ v: s.temp }))} color="#ff9a5c" />
-            <Sparkline title="GPU load %" points={samples.filter((s) => s.util != null).map((s) => ({ v: s.util }))} color="#3cf2b0" />
+            <Sparkline title="GPU temperature °C" points={samples.filter((s) => Number.isFinite(s.temp)).map((s) => ({ v: s.temp }))} color="#ff9a5c" minSpan={30} />
+            <Sparkline title="GPU load %" points={samples.filter((s) => Number.isFinite(s.util)).map((s) => ({ v: s.util }))} color="#3cf2b0" />
 
             <p style={{ marginTop: 20, color: 'var(--muted)', fontStyle: 'italic' }}>
               {maxT >= 87

@@ -73,13 +73,20 @@ async function get(url, { asText = false, browser = false, fresh = false, disk =
     const d = diskRead(key, disk);
     if (d !== undefined) { cache.set(key, { t: Date.now(), data: d }); return d; }
   }
-  const res = await fetch(url, {
+  const doFetch = () => fetch(url, {
     headers: {
       'User-Agent': browser ? BROWSER_UA : UA,
       Accept: asText ? 'text/html,*/*' : 'application/json',
     },
     signal: AbortSignal.timeout(20000),
   });
+  let res = await doFetch();
+  if (res.status === 429) {
+    // One retry after the server's own cooldown (capped, since some hosts send absurdly long Retry-After values).
+    const wait = Math.min(Number(res.headers.get('retry-after')) * 1000 || 3000, 15000);
+    await new Promise((r) => setTimeout(r, wait));
+    res = await doFetch();
+  }
   if (!res.ok) throw new Error(`HTTP ${res.status} for ${url}`);
   const data = asText ? await res.text() : await res.json();
   cache.set(key, { t: Date.now(), data });

@@ -119,18 +119,25 @@ function power(action) {
 async function achievementsPublic(appid, steamId) {
   const id = steamId || steamUsers().find((u) => u.recent)?.id || steamUsers()[0]?.id;
   if (!id) return { unlocked: 0, total: 0, list: [], error: 'No Steam account found' };
-  let xml = '';
-  try { xml = await net.get(`https://steamcommunity.com/profiles/${id}/stats/${String(appid).replace(/\D/g, '')}/?xml=1&l=english`, { asText: true, fresh: true }); } catch (e) { return { unlocked: 0, total: 0, list: [], error: e.message }; }
+  const cleanAppid = String(appid).replace(/\D/g, '');
+  // Independent requests (global rarity needs no API key, unlike GetPlayerAchievements) - run them together, not one after the other.
+  const [xmlResult, pct] = await Promise.all([
+    net.get(`https://steamcommunity.com/profiles/${id}/stats/${cleanAppid}/?xml=1&l=english`, { asText: true, fresh: true }).then((v) => ({ v })).catch((e) => ({ e })),
+    net.get(`https://api.steampowered.com/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/?gameid=${cleanAppid}`)
+      .then((r) => new Map((r?.achievementpercentages?.achievements || []).map((a) => [a.name, Number(a.percent)])))
+      .catch(() => new Map()),
+  ]);
+  if (xmlResult.e) return { unlocked: 0, total: 0, list: [], error: xmlResult.e.message };
+  const xml = xmlResult.v;
   if (typeof xml !== 'string') return { unlocked: 0, total: 0, list: [], error: 'Unexpected response' };
-  // Global rarity needs no API key (unlike GetPlayerAchievements), so it's available even without one in Settings.
-  const pct = await net.get(`https://api.steampowered.com/ISteamUserStats/GetGlobalAchievementPercentagesForApp/v2/?gameid=${String(appid).replace(/\D/g, '')}`)
-    .then((r) => new Map((r?.achievementpercentages?.achievements || []).map((a) => [a.name, Number(a.percent)])))
-    .catch(() => new Map());
   const tag = (s, t) => { const m = new RegExp(`<${t}>(?:<!\\[CDATA\\[)?([\\s\\S]*?)(?:\\]\\]>)?</${t}>`).exec(s); return m ? m[1].trim() : ''; };
   const list = [...xml.matchAll(/<achievement closed="(\d)">([\s\S]*?)<\/achievement>/g)].map((m) => {
     const unlocked = m[1] === '1', b = m[2], ts = Number(tag(b, 'unlockTimestamp'));
-    const apiname = tag(b, 'apiname');
-    return { id: apiname || tag(b, 'name'), name: tag(b, 'name'), desc: tag(b, 'description'), icon: tag(b, unlocked ? 'iconClosed' : 'iconOpen') || null, unlocked, unlockTime: ts ? ts * 1000 : null, percent: pct.has(apiname) ? pct.get(apiname) : null };
+    const apiname = tag(b, 'apiname'), name = tag(b, 'name');
+    // This public/unauthenticated XML view doesn't carry a real "hidden" schema flag (that needs a key, via GetSchemaForGame),
+    // but Steam withholds name/description for a locked hidden achievement here the same way it does on the public profile page -
+    // an empty name on a locked entry is that signal.
+    return { id: apiname || name, name, desc: tag(b, 'description'), icon: tag(b, unlocked ? 'iconClosed' : 'iconOpen') || null, unlocked, unlockTime: ts ? ts * 1000 : null, percent: pct.has(apiname) ? pct.get(apiname) : null, hidden: !unlocked && !name };
   });
   return { unlocked: list.filter((a) => a.unlocked).length, total: list.length, list, error: list.length ? null : 'No achievements available' };
 }

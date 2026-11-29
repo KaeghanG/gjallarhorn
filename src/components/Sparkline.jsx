@@ -3,12 +3,14 @@ import React from 'react';
 // Shared small line chart (one point per sample or per session) with grid lines, axis labels and dots.
 // Used by SessionReport (within-session temp/load) and PerfTrend (per-session averages across history) -
 // they used to each carry a near-identical copy of this; keep them in sync by editing only this one.
-export default function Sparkline({ title, points, color }) {
+export default function Sparkline({ title, points, color, minSpan = 5 }) {
   if (!points || points.length < 2) return null;
   const W = 600, H = 140, pad = 28;
   const vals = points.map((p) => p.v);
   const yMin = Math.floor(Math.min(...vals) / 5) * 5;
-  const yMax = Math.max(...vals, yMin + 5);
+  // A minSpan floor (e.g. for GPU temp, which idles in a narrow band) keeps small, healthy fluctuations from
+  // being stretched to fill the chart and looking like a dramatic swing.
+  const yMax = Math.max(...vals, yMin + minSpan);
   const n = points.length;
   const x = (i) => pad + (i / (n - 1)) * (W - pad * 2);
   const y = (v) => pad + ((yMax - v) / (yMax - yMin || 1)) * (H - pad * 2);

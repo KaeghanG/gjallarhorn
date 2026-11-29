@@ -115,6 +115,9 @@ function Inner() {
   const dlcChecked = useRef(false);
   useEffect(() => {
     if (!settings || !library.games.length || dlcChecked.current) return;
+    // A base game's appid is never the same as its DLC's appid, so checking a DLC id against installed-game appids can never exclude
+    // owned DLC - the only real way to know is the account's own owned-apps list, which needs a Web API key + SteamID.
+    if (!settings.steamKey || !settings.steamId) return;
     if (Date.now() - (settings.dlcCheckedAt || 0) < 20 * 60 * 60 * 1000) return;
     dlcChecked.current = true;
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -129,7 +132,11 @@ function Inner() {
         } catch {}
         await wait(250);
       }
-      const owned = new Set(library.games.map((g) => g.appid).filter(Boolean));
+      let owned = new Set();
+      try {
+        const o = await window.gjallar.fetchJson(`https://api.steampowered.com/IPlayerService/GetOwnedGames/v1/?key=${settings.steamKey}&steamid=${settings.steamId}&include_appinfo=0&include_played_free_games=1`, { fresh: true });
+        owned = new Set((o?.response?.games || []).map((g) => String(g.appid)));
+      } catch { return; } // can't verify ownership this run - better to skip than risk flagging owned DLC as a deal
       const checkIds = [...dlcAppids].filter((id) => !owned.has(String(id))).slice(0, 20);
       const found = [];
       for (const id of checkIds) {
@@ -140,7 +147,7 @@ function Inner() {
         } catch {}
         await wait(250);
       }
-      saveSettings({ dlcDeals: found.slice(0, 10), dlcCheckedAt: Date.now() });
+      try { await saveSettings({ dlcDeals: found.slice(0, 10), dlcCheckedAt: Date.now() }); } catch {}
       if (found.length) toast({ kind: 'ok', title: 'DLC on sale', body: found.slice(0, 3).map((d) => d.name).join(' · '), ms: 8000 });
     })();
   }, [settings, library.games, saveSettings, toast]);

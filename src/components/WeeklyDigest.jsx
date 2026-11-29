@@ -2,11 +2,15 @@ import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { fmtMinutes } from '../format.js';
 
-function getWeekNumber(d) {
+// ISO week key, e.g. "2026-1" - uses the ISO week-YEAR (from the same Thursday-adjusted date as the week number itself), not the
+// calendar year, which can differ for the last/first few days of December/January and would otherwise let the digest double-fire
+// or skip around New Year's.
+function getIsoWeekKey(d) {
   const date = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
   date.setUTCDate(date.getUTCDate() + 4 - (date.getUTCDay() || 7));
   const yearStart = new Date(Date.UTC(date.getUTCFullYear(), 0, 1));
-  return Math.ceil((((date - yearStart) / 86400000) + 1) / 7);
+  const week = Math.ceil((((date - yearStart) / 86400000) + 1) / 7);
+  return `${date.getUTCFullYear()}-${week}`;
 }
 
 export default function WeeklyDigest() {
@@ -16,7 +20,7 @@ export default function WeeklyDigest() {
   useEffect(() => {
     let mounted = true;
     try {
-      const currentWeekKey = `${new Date().getFullYear()}-${getWeekNumber(new Date())}`;
+      const currentWeekKey = getIsoWeekKey(new Date());
       const storedWeek = localStorage.getItem('gj.weeklyDigestWeek');
       if (storedWeek === currentWeekKey) return; // already shown this week
 

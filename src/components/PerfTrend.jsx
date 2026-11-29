@@ -21,7 +21,7 @@ export default function PerfTrend({ reports }) {
   return (
     <div>
       <div className="eyebrow" style={{ marginBottom: 10 }}>Performance over time</div>
-      <Sparkline title="Average GPU temp per session (°C)" points={usable.map((r) => ({ v: r.summary.avgTemp }))} color="#ff9a5c" />
+      <Sparkline title="Average GPU temp per session (°C)" points={usable.map((r) => ({ v: r.summary.avgTemp }))} color="#ff9a5c" minSpan={30} />
       {hasPower && <Sparkline title="Average power draw per session (W)" points={usable.map((r) => ({ v: r.summary.avgPower }))} color="#3cf2b0" />}
       <p className="muted" style={{ fontSize: 12, marginTop: 12 }}>Each point is one play session, oldest to newest.</p>
     </div>

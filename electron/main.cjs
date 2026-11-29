@@ -224,7 +224,7 @@ handle('args:set', (key, args) => {
 // ---------- round 3: achievements, hardware, deck, controllers, reports, emulator updates ----------
 handle('ach:get', (game) => extras.achievements(game, settings.load()));
 const achRollupFile = () => path.join(app.getPath('userData'), 'achievements-rollup.json');
-let achScanning = false;
+let achScanPromise = null;
 handle('ach:rarest', async (force) => {
   if (!force) {
     try {
@@ -232,15 +232,19 @@ handle('ach:rarest', async (force) => {
       if (Date.now() - c.scannedAt < 24 * 60 * 60 * 1000) return c;
     } catch {}
   }
-  if (achScanning) throw new Error('A scan is already running');
-  achScanning = true;
-  try {
-    const games = await library.scanAll(settings.load().customGames);
-    const r = await extras.rarestUnclaimed(games, settings.load(), { onProgress: (scanned, total) => win?.webContents.send('ach:progress', { scanned, total }) });
-    const out = { ...r, scannedAt: Date.now() };
-    try { fs.writeFileSync(achRollupFile(), JSON.stringify(out)); } catch {}
-    return out;
-  } finally { achScanning = false; }
+  // A page remounted (nav away and back) while a scan is still running joins that same scan instead of erroring or starting a second one.
+  if (achScanPromise) return achScanPromise;
+  achScanPromise = (async () => {
+    try {
+      const s = settings.load(); // one snapshot for the whole scan, so a mid-scan settings edit can't mix stale/fresh state
+      const games = await library.scanAll(s.customGames);
+      const r = await extras.rarestUnclaimed(games, s, { onProgress: (scanned, total) => win?.webContents.send('ach:progress', { scanned, total }) });
+      const out = { ...r, scannedAt: Date.now() };
+      try { fs.writeFileSync(achRollupFile(), JSON.stringify(out)); } catch {}
+      return out;
+    } finally { achScanPromise = null; }
+  })();
+  return achScanPromise;
 });
 handle('ra:summary', () => extras.raSummary(settings.load()));
 handle('hw:get', async (opts) => { const hw = await extras.hardware(opts); return { ...hw, tune: extras.tuning(hw) }; });

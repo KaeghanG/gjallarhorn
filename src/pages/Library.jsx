@@ -59,7 +59,7 @@ export default function Library({ library, refreshLibrary, openRoulette, openRep
   }, [src]);
   // Each branch mirrors the filter its own grid actually applies, so a chip's count never disagrees with what you see after typing a search.
   const count = (s) => {
-    const match = (g) => g.name.toLowerCase().includes(q.toLowerCase());
+    const match = (g) => g.name.toLowerCase().includes(q.toLowerCase()) && (showHidden || !hidden.has(g.key));
     if (s === 'owned') return owned ? owned.games.filter(match).length : '';
     if (s === 'favorites') return library.games.filter((g) => favs.has(g.key) && match(g)).length;
     return library.games.filter((g) => (s === 'all' || g.source === s) && match(g)).length;
