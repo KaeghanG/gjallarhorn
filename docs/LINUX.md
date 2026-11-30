@@ -9,9 +9,16 @@ install) - real `/proc`, `/sys`, SQLite, and a virtual gamepad created via `uinp
 end - which caught and fixed one real bug (the combo-hold callback was re-firing every tick instead of once) and
 confirmed several things that were only reasoned about before: GNU tar genuinely cannot write zip format via `-a`
 (unlike Windows' bsdtar), and a handful of guessed AUR/Arch package and binary names were wrong (fixed after checking
-against the real AUR API and `pacman` - see `electron/lib/emulators.cjs`'s comments for specifics). What's **still**
-never been run is anything needing an actual Wayland compositor - no sandbox this was tested in has one - so
-`hyprctl`-based window placement/focus is the biggest remaining unknown. See the breakdown below.
+against the real AUR API and `pacman` - see `electron/lib/emulators.cjs`'s comments for specifics). The PKGBUILD
+itself has now been run for real with `makepkg -si` on that Arch install - it built a real `.pkg.tar.zst`, installed
+it with `pacman -U`, and the resulting `/usr/bin/gjallarhorn` is a valid binary that launches and runs Electron's own
+startup code correctly (it stops there for the expected reason: no Wayland/X11 display exists in that sandbox). Three
+real bugs only showed up once it was actually run, not from reading it: an unescaped apostrophe in "Arch's" broke the
+whole file's bash quoting, `package.json` was missing the `homepage` field electron-builder's pacman/fpm target
+requires, and electron-builder's bundled `fpm` needs `libxcrypt-compat` (legacy `libcrypt.so.1`), which a fresh Arch
+install doesn't have by default. All fixed. What's **still** never been run is anything needing an actual Wayland
+compositor - no sandbox this was tested in has one - so `hyprctl`-based window placement/focus is the biggest
+remaining unknown. See the breakdown below.
 
 ## Building
 
@@ -20,15 +27,16 @@ npm ci
 npm run package:linux   # produces release/Gjallarhorn-<version>.pacman and a .AppImage
 ```
 
-Steam needs Arch's `multilib` repository enabled (it's a 32-bit-capable package) - if `pacman -S steam` says the
-package isn't found, enable `[multilib]` in `/etc/pacman.conf` and `pacman -Sy` first. This is normal, expected Arch
-setup, not a Gjallarhorn-specific step.
-
-Or build and install from source as a package:
+Or build and install from source as a package - this path has been run for real end-to-end (build, package, install,
+binary launch):
 
 ```sh
 makepkg -si   # uses the PKGBUILD at the repo root
 ```
+
+Steam needs Arch's `multilib` repository enabled (it's a 32-bit-capable package) - if `pacman -S steam` says the
+package isn't found, enable `[multilib]` in `/etc/pacman.conf` and `pacman -Sy` first. This is normal, expected Arch
+setup, not a Gjallarhorn-specific step.
 
 ## Verified against a real Linux kernel (WSL2), not just reviewed
 
@@ -51,6 +59,15 @@ makepkg -si   # uses the PKGBUILD at the repo root
 - **Save backup/restore** - a full backup-then-restore round trip, byte-for-byte. Also directly confirmed the thing
   the `.tar.gz`-instead-of-`.zip` fix was for: `tar -a -f out.zip` on real GNU tar does **not** produce valid zip
   output (checked the magic bytes), proving that would have silently produced broken backups.
+- **The PKGBUILD itself** - a real `makepkg -si` on real Arch, not a dry read. Caught three bugs that only a real
+  run could: a stray apostrophe breaking the whole file's bash quoting, a missing `homepage` field electron-builder's
+  pacman target requires, and a missing `libxcrypt-compat` build dependency electron-builder's bundled `fpm` needs
+  on a fresh Arch install. Fixed all three; it now builds, packages, and installs cleanly, and the installed
+  `/usr/bin/gjallarhorn` is a valid binary that runs Electron's own startup code correctly before stopping for the
+  one reason that's actually expected (no display in that sandbox).
+- **Emulator/launcher package and binary names** (`electron/lib/emulators.cjs`) - checked against the real AUR RPC
+  API and `pacman -Si`/`-Fl`, not guessed from naming conventions. Found and fixed four wrong ones: Eden's and
+  PCSX2's AUR package names, and Cemu's/Vita3K's binary name casing.
 
 ## Still genuinely unverified - no Wayland compositor exists in any sandbox this was tested in
 
