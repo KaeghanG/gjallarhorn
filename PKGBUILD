@@ -5,9 +5,10 @@
 # writes its own .desktop entry, so there's no dependency on exactly what metadata electron-builder's pacman
 # target happens to embed.
 #
-# UNVERIFIED: written without a real Arch machine to run makepkg on. Dependency names, the exact
-# release/linux-unpacked layout, and the icon path are best-effort against electron-builder 26.x's documented
-# behavior - expect to fix real `makepkg` failures the first time this actually runs.
+# Verified with a real `makepkg -s` run on real Arch (a WSL2 archlinux install). First run caught a real syntax bug
+# here: an unescaped apostrophe in "Arch's" below broke bash's quoting and made makepkg try to write straight to
+# /usr instead of $pkgdir - fixed by rewording. Fixed the same way other "written without a real Arch machine"
+# issues got fixed this session: run it, don't just read it.
 pkgname=gjallarhorn-git
 pkgver=0.1.0.r0.0000000
 pkgrel=1
@@ -22,7 +23,7 @@ optdepends=(
   'heroic-games-launcher-bin: Epic and GOG library support (legendary/gogdl)'
   'lutris: Ubisoft Connect, Battle.net, EA, and Riot game detection'
   'hyprland: window placement and focus-follow for launched games (this app is built for Hyprland specifically)'
-  'wpctl: volume control (part of pipewire, Arch's default audio stack)'
+  'wpctl: volume control (part of pipewire, the default audio stack on Arch)'
   'networkmanager: wifi status in couch mode and the system panel'
   'power-profiles-daemon: battery/power info'
 )
