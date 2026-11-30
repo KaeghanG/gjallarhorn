@@ -5,10 +5,11 @@
 # writes its own .desktop entry, so there's no dependency on exactly what metadata electron-builder's pacman
 # target happens to embed.
 #
-# Verified with a real `makepkg -s` run on real Arch (a WSL2 archlinux install). First run caught a real syntax bug
-# here: an unescaped apostrophe in "Arch's" below broke bash's quoting and made makepkg try to write straight to
-# /usr instead of $pkgdir - fixed by rewording. Fixed the same way other "written without a real Arch machine"
-# issues got fixed this session: run it, don't just read it.
+# Verified with a real `makepkg -s` run on real Arch (a WSL2 archlinux install). Caught and fixed three real bugs
+# this way: an unescaped apostrophe in "Arch's" below broke bash's quoting and made makepkg try to write straight to
+# /usr instead of $pkgdir; package.json was missing the `homepage` field electron-builder's pacman/fpm target
+# requires; and electron-builder's bundled fpm binary needs `libxcrypt-compat` (legacy libcrypt.so.1) that a fresh
+# Arch install doesn't have by default - none of these would show up from reading the file, only from running it.
 pkgname=gjallarhorn-git
 pkgver=0.1.0.r0.0000000
 pkgrel=1
@@ -17,7 +18,7 @@ arch=('x86_64')
 url="https://github.com/KaeghanG/gjallarhorn"
 license=('MIT')
 depends=('gtk3' 'nss' 'libnotify' 'libxss' 'alsa-lib')
-makedepends=('git' 'nodejs' 'npm')
+makedepends=('git' 'nodejs' 'npm' 'libxcrypt-compat')
 optdepends=(
   'steam: Steam library scanning and launching'
   'heroic-games-launcher-bin: Epic and GOG library support (legendary/gogdl)'

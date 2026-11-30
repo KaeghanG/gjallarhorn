@@ -29,6 +29,7 @@
     "vite": "^8.3.8"
   },
   "author": "Gjallarhorn contributors",
+  "homepage": "https://github.com/KaeghanG/gjallarhorn",
   "license": "MIT",
   "build": {
     "appId": "io.github.gjallarhorn",
