@@ -6,6 +6,11 @@ built in). Window control (placement, focus-follow, closing Steam's Big Picture)
 IPC in `electron/lib/wm.cjs`: `hyprctl` on Hyprland, `niri msg` on Niri. On other compositors and on X11 those
 features quietly do nothing; the rest of the app works the same.
 
+Where `saint-game` is installed (SaintOS), emulators and launcher-started games (GOG, Riot and other `launchExe`
+games) are started through it, so they get the same GameMode, game-GPU, MangoHud and per-game profile treatment
+as Steam games. Steam games themselves are still started by Steam (`-applaunch`); SaintOS's own Steam launch
+option covers those. See `gameCommand()` in `electron/lib/platform.cjs`.
+
 Most of it has now been exercised against a real Linux kernel (WSL2, both Ubuntu and a real `archlinux` WSL
 install) - real `/proc`, `/sys`, SQLite, and a virtual gamepad created via `uinput` to drive the evdev reader end to
 end - which caught and fixed one real bug (the combo-hold callback was re-firing every tick instead of once) and

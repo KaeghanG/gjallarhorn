@@ -6,6 +6,7 @@ const path = require('path');
 const { spawn } = require('child_process');
 const { app } = require('electron');
 const net = require('./net.cjs');
+const { isLinux, firstExisting, gameCommand, home } = require('./platform.cjs');
 
 // emu: id from src/data/emulators.js. core: RetroArch core for systems that only run there.
 const SYSTEMS = [
@@ -176,8 +177,18 @@ async function art(roms) {
 
 // ---------- launch ----------
 function retroarchCore(exe, core) {
-  const p = path.join(path.dirname(exe), 'cores', `${core}.dll`);
-  return fs.existsSync(p) ? p : null;
+  if (!isLinux) {
+    const p = path.join(path.dirname(exe), 'cores', `${core}.dll`);
+    return fs.existsSync(p) ? p : null;
+  }
+  // Linux cores are shared libraries: the user's own (Online Updater) first, then the distro's, then Flatpak's.
+  return firstExisting([
+    path.join(home(), '.config', 'retroarch', 'cores', `${core}.so`),
+    `/usr/lib/libretro/${core}.so`,
+    `/usr/lib64/libretro/${core}.so`,
+    `/usr/lib/x86_64-linux-gnu/libretro/${core}.so`,
+    path.join(home(), '.var', 'app', 'org.libretro.RetroArch', 'config', 'retroarch', 'cores', `${core}.so`),
+  ]);
 }
 
 function launch(rom, exe) {
@@ -191,7 +202,8 @@ function launch(rom, exe) {
     if (!core) throw new Error(`RetroArch needs the "${sys.core.replace('_libretro', '')}" core: open RetroArch → Online Updater → Core Downloader`);
     args = ['-L', core, rom.path];
   } else args = sys.args(rom.path);
-  const child = spawn(exe, args, { cwd: path.dirname(exe), detached: true, stdio: 'ignore' });
+  const run = gameCommand(exe, args);
+  const child = spawn(run.cmd, run.args, { cwd: path.dirname(exe), detached: true, stdio: 'ignore' });
   child.on('error', () => {});
   child.unref();
   return true;

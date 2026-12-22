@@ -76,9 +76,32 @@ public static class GjP {
   }
   [DllImport("winmm.dll")] public static extern int joyGetPosEx(uint id, ref JI info);
   [DllImport("winmm.dll", CharSet = CharSet.Unicode)] public static extern int joyGetDevCapsW(uint id, ref JC caps, uint size);
+  // Asking winmm about a joystick that isn't there leaks 4-6 handles per call (it re-enumerates devices every time),
+  // so the joystick calls only run while Raw Input reports a HID joystick or gamepad. Raw Input itself doesn't leak.
+  [StructLayout(LayoutKind.Sequential)] public struct RIDL { public IntPtr h; public uint type; }
+  [StructLayout(LayoutKind.Explicit, Size = 32)] public struct RIDI {
+    [FieldOffset(0)] public uint cbSize; [FieldOffset(4)] public uint dwType;
+    [FieldOffset(20)] public ushort usUsagePage; [FieldOffset(22)] public ushort usUsage;
+  }
+  [DllImport("user32.dll")] static extern uint GetRawInputDeviceList([Out] RIDL[] list, ref uint num, uint size);
+  [DllImport("user32.dll")] static extern uint GetRawInputDeviceInfoW(IntPtr h, uint cmd, ref RIDI data, ref uint size);
+  public static int Gamepads() {
+    uint n = 0, sz = (uint)Marshal.SizeOf(typeof(RIDL));
+    if (GetRawInputDeviceList(null, ref n, sz) != 0 || n == 0) return 0;
+    var list = new RIDL[n];
+    uint got = GetRawInputDeviceList(list, ref n, sz);
+    if (got == uint.MaxValue) return 0;
+    int c = 0;
+    for (int i = 0; i < got; i++) {
+      if (list[i].type != 2) continue;
+      var info = new RIDI(); info.cbSize = 32; uint isz = 32;
+      if ((int)GetRawInputDeviceInfoW(list[i].h, 0x2000000b, ref info, ref isz) > 0 && info.usUsagePage == 1 && (info.usUsage == 4 || info.usUsage == 5)) c++;
+    }
+    return c;
+  }
 }
 "@
-$tbHidden = $false; $tbTick = 0; $sw = 0; $bpm = 0; $held = 0; $gheld = 0; $useEx = $true; $last = ''; $sony = @{}; $fam = ''; $lastFam = ''
+$tbHidden = $false; $tbTick = 0; $sw = 0; $bpm = 0; $held = 0; $gheld = 0; $useEx = $true; $last = ''; $sony = @{}; $fam = ''; $lastFam = ''; $pads = -1; $padTick = 0
 while ($true) {
   $btn = 0; $lx = 0; $ly = 0; $any = $false; $fam = ''
   for ($i = 0; $i -lt 4; $i++) {
@@ -93,7 +116,9 @@ while ($true) {
       if ([Math]::Abs([int]$st.Pad.LX) + [Math]::Abs([int]$st.Pad.LY) -gt [Math]::Abs($lx) + [Math]::Abs($ly)) { $lx = [int]$st.Pad.LX / 3277; $ly = [int]$st.Pad.LY / 3277 }
     }
   }
-  if (-not $any) {
+  # Re-check every ~2 s which HID joysticks/gamepads exist; winmm is only asked while there is one (see Gamepads()).
+  $padTick++; if ($pads -lt 0 -or $padTick -ge 80) { $padTick = 0; try { $pads = [GjP]::Gamepads() } catch { $pads = 1 } }
+  if (-not $any -and $pads -gt 0) {
     for ($j = 0; $j -lt 16; $j++) {
       $ji = New-Object GjP+JI
       $ji.size = 52; $ji.flags = 255
@@ -133,6 +158,7 @@ while ($true) {
       $ly = -(([int]$ji.y - 32767) / 3277)
       break
     }
+    if (-not $any) { $pads = 0 }   # a gamepad winmm can't see: don't ask again until the next re-check
   }
   if ($Mask -ne 0 -and $any -and (($btn -band $Mask) -eq $Mask)) { $held++ } else { $held = 0 }
   if ($held -eq 36) { [Console]::Out.WriteLine('COMBO'); [Console]::Out.Flush() }

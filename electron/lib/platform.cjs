@@ -26,4 +26,11 @@ function flatpakDataDir(appId) {
   return path.join(os.homedir(), '.var', 'app', appId, '.local', 'share');
 }
 
-module.exports = { isWin, isLinux, isMac, which, firstExisting, flatpakDataDir, home: os.homedir };
+// The command that starts a game. On SaintOS, games go through saint-game, which adds GameMode (and SaintOS's Gaming
+// mode), the game GPU on laptops, MangoHud and the game's own SaintOS profile. Everywhere else it's the game itself.
+function gameCommand(exe, args = []) {
+  if (isLinux && which('saint-game')) return { cmd: 'saint-game', args: [exe, ...args] };
+  return { cmd: exe, args };
+}
+
+module.exports = { isWin, isLinux, isMac, which, firstExisting, flatpakDataDir, gameCommand, home: os.homedir };

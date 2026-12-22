@@ -4,7 +4,7 @@
 const fs = require('fs');
 const path = require('path');
 const { execFileSync, execFile } = require('child_process');
-const { isLinux, which, home } = require('./platform.cjs');
+const { isLinux, which, home, gameCommand } = require('./platform.cjs');
 
 const reg = (key) => {
   try { return execFileSync('reg', ['query', key, '/s'], { encoding: 'utf8', windowsHide: true, timeout: 20000, maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }); } catch { return ''; }
@@ -198,7 +198,8 @@ function scanOthers() {
 function launchExe(game) {
   const { spawn } = require('child_process');
   if (!game.launchExe || !fs.existsSync(game.launchExe)) throw new Error('Launcher not found. Is the game still installed?');
-  const child = spawn(game.launchExe, game.launchArgs || [], { cwd: path.dirname(game.launchExe), detached: true, stdio: 'ignore' });
+  const run = gameCommand(game.launchExe, game.launchArgs || []);
+  const child = spawn(run.cmd, run.args, { cwd: path.dirname(game.launchExe), detached: true, stdio: 'ignore' });
   child.on('error', () => {});
   child.unref();
   return true;

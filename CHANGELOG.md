@@ -36,6 +36,12 @@
 - New docs/COMPARISON.md: an honest comparison with Steam Big Picture, Playnite, GOG Galaxy, LaunchBox and Heroic
 
 **Fixed**
+- Windows: the controller watcher no longer leaks handles. With no Xbox controller connected it asked Windows'
+  old joystick API for a PlayStation/generic pad 40 times a second, and each failed ask leaked 4-6 handles
+  (about 690,000 an hour, enough to stop other programs such as VirtualBox from starting). It now asks only
+  while Raw Input reports a gamepad or joystick, re-checking every 2 seconds.
+- Linux: RetroArch cores are found as `.so` files (your Online Updater folder, the distro's `/usr/lib/libretro`,
+  or the Flatpak's), not only as Windows `.dll`s next to the executable.
 - The controller combo that opens Couch mode from the desktop is now both stick clicks (L3 + R3) held for ~0.7s, not Select + Start - Select+Start is brushed against far more easily during normal menu use
 - Game invites sent in a Friends chat now show a working "Accept & join" button on the message itself, instead of only in the popup toast (which disappears after 15 minutes) - the real invite text carries no join link at all (it's just "Invited you to play a game!"), so the button now joins via the friend's live rich presence, the same reliable path the header's Join game button already used
 - That button no longer dismisses the invite when the join attempt fails (friend went offline, stopped the game) so you can retry, and no longer appears on an invite you sent yourself
