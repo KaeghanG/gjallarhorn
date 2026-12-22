@@ -6,8 +6,9 @@
 // It prints "COMBO" when the chosen buttons are held ~0.9 s (opens couch mode from anywhere), and "S <buttons> <lx> <ly>" on every state change.
 const fs = require('fs');
 const path = require('path');
-const { spawn, execFileSync } = require('child_process');
+const { spawn } = require('child_process');
 const { app } = require('electron');
+const wm = require('./wm.cjs');
 const { isLinux } = require('./platform.cjs');
 
 // XInput button bits (also used for the HID mapping)
@@ -188,15 +189,11 @@ function openPad(padInfo, onEvent) {
   stream.on('error', () => {});
   return stream;
 }
-function hyprctlJson(args) {
-  try { return JSON.parse(execFileSync('hyprctl', ['-j', ...args], { encoding: 'utf8', timeout: 3000 })); } catch { return null; }
-}
 // Steam opens its own Big Picture window when the Guide button is pressed; Gjallarhorn's couch mode replaces it, same
-// intent as the Windows version's CloseBpm(), via Hyprland's own IPC instead of EnumWindows/PostMessage.
+// intent as the Windows version's CloseBpm(), via the compositor's IPC (Hyprland or Niri, see wm.cjs).
 function closeSteamBigPicture() {
-  const clients = hyprctlJson(['clients']) || [];
   let n = 0;
-  for (const c of clients) if (/big picture/i.test(c.title || '')) { try { execFileSync('hyprctl', ['dispatch', 'closewindow', `pid:${c.pid}`]); n++; } catch {} }
+  for (const w of wm.windows()) if (/big picture/i.test(w.title)) { if (wm.close(w)) n++; }
   return n;
 }
 function startLinux(combo, onCombo, onState, onGuide, onType, onBpm) {
@@ -240,7 +237,7 @@ let linuxWatcher = null;
 const tbFlagFile = () => path.join(app.getPath('userData'), 'hide-taskbar.flag');
 const TB_SHOW = "Add-Type -TypeDefinition 'using System;using System.Runtime.InteropServices;public static class T{[DllImport(\"user32.dll\")]static extern IntPtr FindWindow(string c,string t);[DllImport(\"user32.dll\")]static extern IntPtr FindWindowEx(IntPtr p,IntPtr a,string c,string t);[DllImport(\"user32.dll\")]static extern bool ShowWindow(IntPtr h,int c);public static void S(int cmd){IntPtr h=FindWindow(\"Shell_TrayWnd\",null);if(h!=IntPtr.Zero)ShowWindow(h,cmd);IntPtr s=IntPtr.Zero;while((s=FindWindowEx(IntPtr.Zero,s,\"Shell_SecondaryTrayWnd\",null))!=IntPtr.Zero)ShowWindow(s,cmd);}}'; [T]::S(5)";
 function setTaskbarHidden(hide) {
-  // There's no single "the taskbar" on Hyprland the way Windows has one - users run waybar, ags, eww, or nothing at
+  // There's no single "the taskbar" on a Linux desktop the way Windows has one - users run waybar, ags, eww, or nothing at
   // all, each with its own (if any) IPC for hide/show. Not standardized enough to target safely; no-op on Linux.
   if (isLinux) return;
   try {

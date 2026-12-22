@@ -5,6 +5,7 @@ const path = require('path');
 const { execFile, spawn } = require('child_process');
 const { app } = require('electron');
 const { isLinux, which } = require('./platform.cjs');
+const wm = require('./wm.cjs');
 
 const ptFile = () => path.join(app.getPath('userData'), 'playtime.json');
 const loadPt = () => { try { return JSON.parse(fs.readFileSync(ptFile(), 'utf8')); } catch { return {}; } };
@@ -39,30 +40,6 @@ function wallpaperExe(libraryDirs) {
   if (isLinux) return null;
   const cands = [...libraryDirs.map((d) => path.join(d, 'wallpaper64.exe')), 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\wallpaper_engine\\wallpaper64.exe'];
   return cands.find((p) => fs.existsSync(p)) || null;
-}
-
-// ---------- Hyprland window control (Omarchy's compositor) ----------
-// Generic X11 tools (wmctrl/xdotool) don't reach Wayland clients; Hyprland's own IPC (hyprctl) is the only reliable
-// way to find/move/focus a window here. None of this has a fallback for other Wayland compositors (each has its own,
-// incompatible protocol for this - e.g. wlr-foreign-toplevel-management on wlroots-based ones) or for X11 sessions.
-function hyprctlJson(args) {
-  try { return JSON.parse(require('child_process').execFileSync('hyprctl', ['-j', ...args], { encoding: 'utf8', timeout: 5000 })); } catch { return null; }
-}
-function hyprctlDispatch(args) {
-  try { require('child_process').execFileSync('hyprctl', ['dispatch', ...args], { timeout: 5000 }); return true; } catch { return false; }
-}
-// Hyprland's own `pid:<pid>` client selector only matches the window's OWNING process exactly, not children - so a
-// launcher that forks the real game into a child pid needs every candidate pid tried, same as the Windows version
-// tries every name-matched process for one with a window handle.
-function hyprClientsForPids(pids) {
-  const clients = hyprctlJson(['clients']) || [];
-  const set = new Set(pids);
-  return clients.filter((c) => set.has(c.pid));
-}
-function monitorFor(target) {
-  const mons = hyprctlJson(['monitors']) || [];
-  const cx = target.x + target.w / 2, cy = target.y + target.h / 2;
-  return mons.find((m) => cx >= m.x && cx < m.x + m.width && cy >= m.y && cy < m.y + m.height) || mons[0] || null;
 }
 
 // ---- Debug log (so a launch/placement that misbehaves can be diagnosed): <userData>/launch-debug.log ----
@@ -180,31 +157,30 @@ while ((Get-Date) -lt $deadline) {
 }
 if (-not $settled) { Write-Output ('ENDED without settling; processes seen at the end: ' + $procs.Count) }
 `;
-// Move the game's window to the monitor it was launched from. Precision placement (the Windows script also resizes a
-// windowed game to exactly fill its target monitor) matters far less here, since most games run under Hyprland as a
-// fullscreen/gamescope-style surface already - this only handles "which monitor", not exact size/position.
+// Move the game's window to the monitor it was launched from (Hyprland or Niri, through wm.cjs). Precision placement
+// (the Windows script also resizes a windowed game to exactly fill its target monitor) matters far less here, since
+// most games run fullscreen on a tiling compositor already - this only handles "which monitor", not exact size/position.
 function placeWindowLinux(exeName, target, timeoutSec = 120, dir = null) {
   if (!target || (!exeName && !dir)) return Promise.resolve('');
-  const mon = monitorFor(target);
+  const mon = wm.monitorFor(target);
   if (!mon) return Promise.resolve('no monitor matched the launch target');
   const name = (exeName || '').toLowerCase();
   return new Promise((resolve) => {
     const deadline = Date.now() + timeoutSec * 1000;
     let settledSince = null, moves = 0;
-    // hyprctl's exact `monitor` field shape (numeric id vs name) has varied across versions - accept either match.
-    const onTargetMonitor = (c) => String(c.monitor) === String(mon.id) || String(c.monitor) === String(mon.name);
+    const onTargetMonitor = (w) => w.monitor === mon.name;
     const tick = async () => {
       if (Date.now() > deadline) return resolve('timed out without settling');
       const pidSet = new Set();
       if (name) (await processesLinux()).filter((p) => p.name === name).forEach((p) => pidSet.add(p.pid));
       if (dir) (await dirProcessesLinux(dir)).forEach((p) => pidSet.add(p.pid));
       if (!pidSet.size) return setTimeout(tick, 800);
-      const clients = hyprClientsForPids([...pidSet]);
+      const clients = wm.windowsForPids([...pidSet]);
       if (!clients.length) return setTimeout(tick, 800);
       let movedAny = false;
       for (const c of clients) {
         if (onTargetMonitor(c)) continue;
-        hyprctlDispatch(['movewindow', `mon:${mon.name}`, `pid:${c.pid}`]);
+        wm.moveToMonitor(c, mon);
         movedAny = true; moves++;
       }
       if (movedAny) { settledSince = null; }
@@ -395,8 +371,8 @@ function focusGame() {
   if (!current?.startedAt) return Promise.resolve(false);
   if (isLinux) {
     return currentPidsLinux().then((pids) => {
-      const clients = hyprClientsForPids(pids);
-      for (const c of clients) hyprctlDispatch(['focuswindow', `pid:${c.pid}`]); // Hyprland also switches to its workspace
+      const clients = wm.windowsForPids(pids);
+      for (const c of clients) wm.focus(c); // also switches to its workspace
       return clients.length > 0;
     });
   }

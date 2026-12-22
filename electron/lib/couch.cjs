@@ -62,15 +62,18 @@ async function brightnessSet(v) {
   return brightnessGet();
 }
 // Do Not Disturb: hides notification banners for this user (reversible; nothing is deleted). Linux has no single
-// standard here - it's whichever notification daemon is running. Tries mako then dunst (the two common lightweight
-// Wayland ones, either of which Omarchy may ship), and no-ops (reports DND off, changes nothing) if neither is found.
+// standard here - it's whichever notification daemon is running. Tries SwayNotificationCenter (SaintOS), mako and
+// dunst (the common lightweight Wayland ones, either of which Omarchy may ship), and no-ops (reports DND off,
+// changes nothing) if none is found.
 async function dndGetLinux() {
+  if (which('swaync-client')) return (await run('swaync-client', ['--get-dnd'])).trim() === 'true';
   if (which('makoctl')) return (await run('makoctl', ['mode'])).includes('do-not-disturb');
   if (which('dunstctl')) return (await run('dunstctl', ['is-paused'])).trim() === 'true';
   return false;
 }
 async function dndSetLinux(on) {
-  if (which('makoctl')) await run('makoctl', ['set-mode', on ? 'do-not-disturb' : 'default']);
+  if (which('swaync-client')) await run('swaync-client', [on ? '--dnd-on' : '--dnd-off']);
+  else if (which('makoctl')) await run('makoctl', ['set-mode', on ? 'do-not-disturb' : 'default']);
   else if (which('dunstctl')) await run('dunstctl', ['set-paused', on ? 'true' : 'false']);
   return dndGetLinux();
 }

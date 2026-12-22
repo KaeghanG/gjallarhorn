@@ -1,8 +1,10 @@
 # Linux / Arch
 
 Gjallarhorn was built Windows-first; this is a from-scratch port of the Electron main process to Linux. It targets
-**Arch, specifically Hyprland/Wayland** (the common "Omarchy"-style setup) - some pieces (window placement, the
-in-game overlay hotkey) are Hyprland-specific and won't work the same way on other compositors or on X11.
+**Arch, specifically Hyprland/Wayland** (the common "Omarchy"-style setup), and **Niri** (SaintOS ships Gjallarhorn
+built in). Window control (placement, focus-follow, closing Steam's Big Picture) goes through each compositor's own
+IPC in `electron/lib/wm.cjs`: `hyprctl` on Hyprland, `niri msg` on Niri. On other compositors and on X11 those
+features quietly do nothing; the rest of the app works the same.
 
 Most of it has now been exercised against a real Linux kernel (WSL2, both Ubuntu and a real `archlinux` WSL
 install) - real `/proc`, `/sys`, SQLite, and a virtual gamepad created via `uinput` to drive the evdev reader end to
@@ -72,9 +74,10 @@ setup, not a Gjallarhorn-specific step.
 ## Still genuinely unverified - no Wayland compositor exists in any sandbox this was tested in
 
 - **Window placement/focus** (launching a game on a specific monitor, "Resume game" bringing it back to front, the
-  Guide-button Big-Picture-close) all go through `hyprctl`. The exact JSON field names/dispatch syntax are from
-  documented Hyprland conventions, never actually run against a live Hyprland session - this is the single most
-  likely thing to need a real fix on the actual Omarchy box.
+  Guide-button Big-Picture-close) all go through `wm.cjs`. On Hyprland the exact JSON field names/dispatch syntax
+  are from documented Hyprland conventions, never actually run against a live Hyprland session - this is the single
+  most likely thing to need a real fix on the actual Omarchy box. On Niri the commands and fields were checked
+  against Niri 26.04's own IPC definitions (`niri-ipc`); a live run is part of SaintOS's VM test.
 - **Analog stick range** assumes the common Xbox-style `-32768..32767` range without querying each device's real
   `EVIOCGABS` range (not reachable without a native ioctl binding) - button/combo detection doesn't depend on this
   at all (verified above), but stick position display might be off on non-Xbox-compatible pads.
