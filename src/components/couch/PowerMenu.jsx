@@ -3,7 +3,7 @@ import { motion } from 'framer-motion';
 import { Moon, RotateCcw, Power, LogOut, X, AlertTriangle } from 'lucide-react';
 
 // Power menu: sleep / restart / shut down (with a confirm step), exit couch mode, cancel.
-const OPTIONS = [
+const BASE_OPTIONS = [
   { key: 'sleep', label: 'Sleep', icon: Moon, ask: 'Put the PC to sleep?' },
   { key: 'restart', label: 'Restart', icon: RotateCcw, ask: 'Restart the PC?' },
   { key: 'shutdown', label: 'Shut down', icon: Power, ask: 'Shut down the PC?' },
@@ -11,7 +11,9 @@ const OPTIONS = [
   { key: 'cancel', label: 'Cancel', icon: X },
 ];
 
-export default function PowerMenu({ bind, onClose }) {
+export default function PowerMenu({ bind, onClose, exitLabel }) {
+  // In a couch session the exit is the session's own (e.g. "Switch to desktop").
+  const OPTIONS = exitLabel ? BASE_OPTIONS.map((o) => (o.key === 'exit' ? { ...o, label: exitLabel } : o)) : BASE_OPTIONS;
   const [sel, setSel] = useState(0);
   const [confirm, setConfirm] = useState(null); // option being confirmed
   const [yes, setYes] = useState(false);        // confirm cursor: false = No (default), true = Yes

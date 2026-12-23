@@ -3,6 +3,11 @@
 ## Unreleased
 
 **New**
+- Couch session: `gjallarhorn --couch-session` makes Gjallarhorn a login session's shell, like a console. It opens
+  straight into couch mode and stays there (B on the home row no longer leaves it); the exit in its menu and power menu
+  runs the session's own command (`GJALLARHORN_EXIT_COMMAND`, labelled `GJALLARHORN_EXIT_LABEL`, e.g. SaintOS's
+  "Switch to desktop"), or quits without one. Closing the window quits instead of hiding to the tray, so a session
+  supervisor can start it again.
 - Linux build (Arch/Hyprland focused - see docs/LINUX.md): `npm run package:linux` or the repo-root PKGBUILD. Steam/
   Epic (via Heroic)/GOG/Lutris-managed library scanning and launching, couch mode, hardware/volume/battery/power,
   and the in-game overlay hotkey (via raw evdev, since a focused-window requirement would break "from anywhere").

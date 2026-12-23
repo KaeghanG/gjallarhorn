@@ -47,6 +47,7 @@ function createWindow() {
   win.once('ready-to-show', () => { if (!process.argv.includes('--hidden')) win.show(); });
   // Closing hides to the tray (so the quick launcher hotkey keeps working) unless turned off in Settings.
   win.on('close', (e) => {
+    if (couchSession) { app.isQuitting = true; return; } // a session's shell: closing ends the app (the session starts it again)
     if (!app.isQuitting && settings.load().closeToTray !== false && !process.env.GJ_SHOTS) { e.preventDefault(); win.hide(); }
   });
   win.on('focus', () => { padSuspended = false; if (couchActive && !gameRunning && !win.isFullScreen()) win.setFullScreen(true); });
@@ -440,6 +441,10 @@ handle('owned:install', async (g) => {
 
 // ---------- couch mode ----------
 let couchActive = false;
+// Started as a login session's shell (SaintOS couch mode runs `gjallarhorn --couch-session`): Gjallarhorn opens straight
+// into couch mode and stays there, and its exit runs the session's own command (GJALLARHORN_EXIT_COMMAND, e.g. switch
+// to the desktop, labelled GJALLARHORN_EXIT_LABEL) or, without one, quits.
+const couchSession = process.argv.includes('--couch-session');
 // Couch mode stays above Steam (Big Picture / main window) while no game is running; a running game gets the screen back.
 let gameRunning = false;
 function pinCouch() { try { if (win && !win.isDestroyed() && (!couchActive || (!homeLock && gameRunning))) win.setAlwaysOnTop(false); } catch {} }
@@ -637,6 +642,13 @@ handle('qs:dnd', (on) => couch.dndSet(!!on));
 handle('downloads:get', () => couch.downloads());
 handle('color:dominant', (url) => couch.dominantColor(url));
 handle('displays:list', () => ({ list: couch.displays(), current: settings.load().couchDisplayId || null }));
+handle('session:info', () => ({ couchSession, exitLabel: couchSession ? (process.env.GJALLARHORN_EXIT_LABEL || 'Quit') : null }));
+handle('session:exit', () => {
+  const cmd = process.env.GJALLARHORN_EXIT_COMMAND;
+  if (cmd) { const c = require('child_process').spawn('/bin/sh', ['-c', cmd], { detached: true, stdio: 'ignore' }); c.on('error', () => {}); c.unref(); }
+  else { app.isQuitting = true; app.quit(); }
+  return true;
+});
 handle('couch:display', (id) => { settings.save({ couchDisplayId: id }); if (couchActive) moveWinToCouchDisplay(); return true; });
 handle('steam:friends', () => { const s = settings.load(); return round4.steamFriends({ steamKey: s.steamKey, steamId: s.steamId }); });
 handle('padcombo:set', (patch) => { settings.save(patch); startPadWatch(); return true; });
@@ -865,6 +877,7 @@ if (gotLock) app.whenReady().then(() => {
   { const link = process.argv.find((a) => /^gjallarhorn:\/\//i.test(a)); if (link) setTimeout(() => handleDeepLink(link), 2500); }
   padwatch.setTaskbarHidden(false); // a crash while in couch mode must never leave the taskbar hidden
   createWindow();
+  if (couchSession) win.webContents.once('did-finish-load', () => setTimeout(bringCouch, 300));
   registerHotkey();
   setTimeout(() => steamchat.autoStart(), 4000); // quietly reconnect Steam chat if the user connected before
   startDiscordIfEnabled();

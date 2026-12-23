@@ -11,6 +11,11 @@ games) are started through it, so they get the same GameMode, game-GPU, MangoHud
 as Steam games. Steam games themselves are still started by Steam (`-applaunch`); SaintOS's own Steam launch
 option covers those. See `gameCommand()` in `electron/lib/platform.cjs`.
 
+**Couch session.** `gjallarhorn --couch-session` runs Gjallarhorn as a login session's shell: straight into couch mode,
+no way back to the desktop window, and its exit runs `GJALLARHORN_EXIT_COMMAND` (label: `GJALLARHORN_EXIT_LABEL`) or
+quits. SaintOS's couch mode uses it (`saintctl session switch couch`): Niri with a couch config starts it, restarts it
+if it closes, and sets the exit to "Switch to desktop".
+
 Most of it has now been exercised against a real Linux kernel (WSL2, both Ubuntu and a real `archlinux` WSL
 install) - real `/proc`, `/sys`, SQLite, and a virtual gamepad created via `uinput` to drive the evdev reader end to
 end - which caught and fixed one real bug (the combo-hold callback was re-firing every tick instead of once) and

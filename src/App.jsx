@@ -162,6 +162,9 @@ function Inner() {
   const navTo = (p) => (p === 'couch' ? setCouch(true) : setPage(p));
 
   useEffect(() => { window.gjallar.onOpenCouch(openCouch); }, [openCouch]);
+  // As a session's shell (--couch-session) couch mode is all there is: leaving it is the session's own exit.
+  const [session, setSession] = useState(null);
+  useEffect(() => { window.gjallar.sessionInfo?.().then(setSession).catch(() => {}); }, []);
   const [roulette, setRoulette] = useState(false);
   // Command palette: Ctrl+K from anywhere in the app.
   const [palette, setPalette] = useState(false);
@@ -249,7 +252,7 @@ function Inner() {
       <AnimatePresence>{settings && !settings.onboarded && !couch && <Welcome key="welcome" settings={settings} saveSettings={saveSettings} onDone={() => setSettings((s) => ({ ...s, onboarded: true }))} />}</AnimatePresence>
       {introOn && introStyle !== 'none' && (!settings || settings.onboarded !== false) && (introStyle === 'cinematic' ? <CouchSplash key="intro" /> : <Splash key="intro" style={introStyle} onDone={() => setIntroOn(false)} />)}
       <DesktopLaunch library={library} />
-      <AnimatePresence>{couch && <CouchMode key="couch" library={visLib} settings={settings} saveSettings={saveSettings} onClose={() => setCouch(false)} toast={toast} />}</AnimatePresence></Suspense>
+      <AnimatePresence>{couch && <CouchMode key="couch" library={visLib} settings={settings} saveSettings={saveSettings} onClose={() => { if (!session?.couchSession) setCouch(false); }} session={session} toast={toast} />}</AnimatePresence></Suspense>
     </div>
   );
 }

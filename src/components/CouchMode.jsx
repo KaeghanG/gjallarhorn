@@ -112,7 +112,7 @@ function Battery() {
 
 const next = (arr, v) => arr[(arr.indexOf(v) + 1) % arr.length] ?? arr[0];
 
-export default function CouchMode({ library, settings, saveSettings, onClose, toast }) {
+export default function CouchMode({ library, settings, saveSettings, onClose, session, toast }) {
   const [roms, setRoms] = useState([]);
   const [art, setArt] = useState({});
   const [emu, setEmu] = useState({});
@@ -339,7 +339,9 @@ export default function CouchMode({ library, settings, saveSettings, onClose, to
       const curDisp = disp.list.find((d) => d.id === (disp.current ?? settings?.couchDisplayId)) || disp.list.find((d) => d.primary);
       const bri = qs?.brightness;
       r.push({ title: 'Gjallarhorn', icon: Monitor, items: [
-        action('exit', 'Exit couch mode', LogOut, async () => onClose(), 'Back to the desktop app'),
+        session?.couchSession
+          ? action('exit', session.exitLabel, LogOut, async () => window.gjallar.sessionExit(), 'Leave couch mode')
+          : action('exit', 'Exit couch mode', LogOut, async () => onClose(), 'Back to the desktop app'),
         action('qa', 'Quick access', Gauge, () => setQaOpen(true), 'Volume, Wi-Fi, battery, CPU/GPU/RAM'),
         action('power', 'Power menu', Power, () => setPowerOpen(true), 'Sleep, restart, shut down'),
         action('pads', 'Controllers', Gamepad2, () => setPadsOpen(true), 'Battery and button test'),
@@ -751,7 +753,7 @@ export default function CouchMode({ library, settings, saveSettings, onClose, to
         {installTile && <InstallDialog key="install" game={installTile} bind={(fn) => { pageInput.current = fn; }} onClose={() => setInstallTile(null)} />}
       </AnimatePresence>
       <AnimatePresence>
-        {powerOpen && <PowerMenu key="power" bind={(fn) => { pageInput.current = fn; }} onClose={(o) => { setPowerOpen(false); if (o?.exit) onClose(); }} />}
+        {powerOpen && <PowerMenu key="power" bind={(fn) => { pageInput.current = fn; }} exitLabel={session?.couchSession ? session.exitLabel : null} onClose={(o) => { setPowerOpen(false); if (o?.exit) { if (session?.couchSession) window.gjallar.sessionExit(); else onClose(); } }} />}
         {actOpen && <ActivityFeed key="act" bind={(fn) => { pageInput.current = fn; }} onClose={() => setActOpen(false)} />}
         {padsOpen && <Controllers key="pads" bind={(fn) => { pageInput.current = fn; }} onClose={() => setPadsOpen(false)} />}
         {repOpen && <PlayReports key="rep" bind={(fn) => { pageInput.current = fn; }} onClose={() => setRepOpen(false)} />}

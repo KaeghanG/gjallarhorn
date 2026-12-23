@@ -58,6 +58,8 @@ contextBridge.exposeInMainWorld('gjallar', {
   romSystems: () => call('roms:systems'),
   setFullscreen: (on) => call('win:fullscreen', on),
   power: (what) => call('power:action', what),
+  sessionInfo: () => call('session:info'),
+  sessionExit: () => call('session:exit'),
   achievements: (game) => call('ach:get', game),
   rarestUnclaimed: (force) => call('ach:rarest', force),
   onAchProgress: (fn) => { const h = (_e, p) => fn(p); ipcRenderer.on('ach:progress', h); return () => ipcRenderer.removeListener('ach:progress', h); },
